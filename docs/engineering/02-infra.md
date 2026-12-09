@@ -122,13 +122,25 @@ infra/terraform/
 | `ci.yml` | QA のみ(`make verify` と同じ範囲) | PR の作成・コミットの追加・開き直し(毎回)、手動 |
 | `reusable-qa.yml` | backend の `make test` / `make lint` / `make build`、Terraform の `fmt` / `validate`、ドキュメントと yml の検査(`scripts/verify.mjs`) | 他から呼び出し |
 | `reusable-integration-test.yml` | インテグレーションテスト(`make integration-test`)。**実行用サービスアカウントを借りて**、実際の工程表を読めることを確認する(読み取りのみ) | 他から呼び出し |
-| `reusable-infra-deploy.yml` | Terraform の `init` → `validate` → `plan` → **変更の有無の判定**(変更がなければ `apply` を飛ばす)→ **削除のガード** → `apply`(`apply: false` で plan のみ。`allow_destroy: true` で削除を許可) | 他から呼び出し |
+| `reusable-infra-deploy.yml` | Terraform の `init` → `validate` → `plan` → **変更の有無の判定**(変更がなければ `apply` を飛ばす)→ **削除のガード** → `apply`(`apply: false` で plan のみ。`allow_destroy: true` で削除を許可)。`check_release_source: true`(`deploy-to-prod` だけが指定)なら、認証の前に**リリース元の検査** | 他から呼び出し |
 | `reusable-deploy-backend.yml` | **前回デプロイしたコミットとの差分の判定**(`backend/` に差分がなければ、以降を飛ばす)→ イメージのビルド → Artifact Registry へ push → Cloud Run Job のイメージ更新 | 他から呼び出し |
 | `deploy-to-dev.yml` | QA → インフラ(Terraform)→ **インテグレーションテスト** → アプリのデプロイ | `develop` への push、手動(任意のブランチ) |
 | `deploy-to-prod.yml` | **起動の検査(`guard`)**→ QA → インフラ(Terraform)→ アプリのデプロイ | 手動のみ。最新の `main` の SHA を入力する。`main` 以外は拒否 |
 | `apply-to-dev.yml` | **インフラ(Terraform)だけ**を適用する。QA とアプリのデプロイはしない。`apply` を false にすると plan だけ。`allow_destroy` を true にすると、削除を含む計画も適用する | 手動のみ(任意のブランチ) |
 | `apply-to-prod.yml` | 同上(prod)。最初に起動の検査(`guard`)。`main` 以外は拒否。Environment `prod` の承認は待たない(D36) | 手動のみ。最新の `main` の SHA を入力する |
+| `check-release-source.yml` | **リリース元の検査**(job 名 `release-source`) | `main` 宛ての PR |
+| `release-gate.yml` | **リリースゲート**。PR のマイルストーンの Issue の状況を、PR のコメントに示す | `main` 宛ての PR |
 
+`develop` で検証したものだけを prod に出すための検査と、リリース前の確認のための表示は、次のとおり。
+
+| 仕組み | 起動条件 | 何を見るか | 失敗したときの扱い |
+| --- | --- | --- | --- |
+| `release-source`(PR) | `main` 宛ての `pull_request`(`opened` / `synchronize` / `reopened` / `ready_for_review` / `edited`) | PR の head の先頭のコミットが、`develop` の先頭と同一か。同じリポジトリの `hotfix/*` は対象外(D37・D38) | チェックが失敗する。取得できないときも失敗にする。**必須のステータスチェックには未設定**のため、失敗してもマージは止まらない(Issue #35) |
+| リリース元の検査(デプロイ) | `deploy-to-prod` の `infra` ジョブ(認証の前)。`apply-to-prod` では動かない | デプロイするコミットが、`develop` の履歴に含まれる内容か(hotfix のマージは、履歴の形で見て通す。D38・D39) | `infra` が失敗し、認証・`plan`・`apply` と `deploy` は動かない。prod は変わらない |
+| `release-gate` | `main` 宛ての `pull_request`(`opened` / `reopened` / `synchronize` / `edited` / `milestoned` / `demilestoned`) | PR のマイルストーンの Issue が終わっているか(D41) | 常に成功で終え、何もブロックしない。取得やコメントの失敗は、警告にする |
+
+- 判定の場面の表、限界、直し方は [../operations/01-operations.md](../operations/01-operations.md) の「リリース元の検査」、ゲートの動きは [../operations/04-release-gate.md](../operations/04-release-gate.md)
+- `main` 宛ての PR の 2 つの workflow は、GitHub Actions 上の実行では未確認(最初の `main` 宛ての PR で確かめる)
 - ブランチ運用は [../operations/01-operations.md](../operations/01-operations.md) を参照
 - 認証は Workload Identity Federation(鍵なし)。prod は、Provider の条件でも `refs/heads/main` 以外を拒否する
 - **prod は手動起動のみ。起動の検査(`guard`)**: `deploy-to-prod` と `apply-to-prod` は、`push` では起動しない。入力 `sha`(必須)に、最新の `main` の先頭のコミットの SHA を入れて起動する。起動は、`main` へのマージのあとに行う。最初のジョブ `guard`(composite action `.github/actions/check-main-sha`)が、次の 4 つをすべて確かめ、1 つでも満たさなければ失敗して、続くジョブを動かさない。手順は [../operations/03-release.md](../operations/03-release.md)
@@ -142,7 +154,7 @@ infra/terraform/
   2. 入力 `sha` が 40 桁の 16 進(大文字小文字は同一視。短縮した SHA、前後の空白・改行は不可)
   3. 入力 `sha` が、いまの `main` の先頭と一致する。先頭は、チェックアウト済みのものではなく、`guard` の実行時に GitHub の API(`git/ref/heads/main`)で取得する。取得に失敗したり、読めない値が返ったりしたときは、通さずに失敗する
   4. 起動したコミット(`github.sha`)が、同じ先頭と一致する
-- **デプロイ / 適用されるのは、入力した SHA のコミット**(`reusable-*.yml` に SHA を渡す入力はなく、次の同一性に頼る。実行での確認は未実施)
+- **デプロイ / 適用されるのは、入力した SHA のコミット**(`reusable-*.yml` に SHA を渡す入力はなく、次の同一性に頼る。D40。実行での確認は未実施)
   - 確認できたこと: `actions/checkout`(v4.2.2)は、`ref` を指定しない同一リポジトリのとき、`github.context.sha`(起動したイベントの SHA)を取得する(`src/input-helper.ts`)。続くジョブが呼ぶ `reusable-*.yml` の `actions/checkout` は、`ref` を指定していない。公式は、呼ばれた側のワークフローについて、「the `github` context is always associated with the caller workflow」と書く([Reusing workflow configurations](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations))
   - 推論(公式に名指しの記述なし): 呼ばれた側の `github.sha` と、`actions/checkout` が読む値は、起動した側の `github.sha` と同じ。`github.sha` は起動した時点で固定され、途中で `main` が進んでも変わらない
   - `guard` が `github.sha` = 入力 `sha` = `main` の先頭を確かめるので、取得されるのは入力 `sha` のコミットになる。最初のリリースで、`infra` と `deploy` の `actions/checkout` が取得したコミットが入力 `sha` と同じであることを、実行のログで確かめる([../operations/03-release.md](../operations/03-release.md) の「最初の起動で確かめること」)
@@ -182,7 +194,7 @@ infra/terraform/
 - 承認を待たないので、`deploy-to-prod` は、`guard` と `qa` が通ると、`infra` と `deploy` が続けて自動で進む。`apply-to-prod` は、`guard` が通ると、`infra` が進む
 - **既知の制約(`plan` を見てから `apply` を止める仕組みはない)**: 承認がないので、`infra` ジョブは、`plan` のあと、そのまま `apply` に進む。`plan` の中身(削除・作り直しの有無)を見て止めるのは削除のガード(上記)だけで、削除・作り直しを含まない作成・更新は止まらない(変数の前後の空白は `check-vars` と `variables.tf` の `validation` が、入力 `sha` の不一致は `guard` が、`apply` の前に止める)。`plan` を読んでから適用するには、運用で、先に `apply-to-prod` を `apply: false`(plan のみ)で実行し、ステップサマリを読む([../operations/03-release.md](../operations/03-release.md))。本番の実行は `plan` をやり直すので、plan のみの実行のあとに、GitHub の変数や prod の実体が変わると、計画も変わりうる
 - **既知の制約(起動後に検査し直さない)**: `guard` が検査するのは、起動の直後の 1 回だけ。`infra` が始まるまでに、`qa` の所要時間のぶん空く。そのあいだに `main` が進むと、古い `sha` のコミットが、新しい実行のあとに適用されて、prod が巻き戻りうる。失敗したジョブだけの再実行(`gh run rerun <ID> --failed`)でも、成功済みの `guard` は再実行されないので、同じ。この制約は受け入れ、運用で補う(`main` が進んだら、古い実行は `apply` が始まる前にキャンセルし、新しい SHA で `apply: false`(plan のみ)の実行からやり直す。[../operations/03-release.md](../operations/03-release.md))
-- **コードで塞ぐ案(未実施)**: `reusable-infra-deploy.yml` と `reusable-deploy-backend.yml` の `actions/checkout` の直後に、`environment` が `prod` のときだけ、`./.github/actions/check-main-sha` を `sha: ${{ github.sha }}` で呼ぶ。`guard` のあとのジョブの中で動くので、`qa` のあいだに `main` が進んでいれば失敗し、`--failed` の再実行でもそのジョブは検査し直される。`reusable-infra-deploy.yml` は別の Issue(#17)も変えるため、調整してから行う
+- **コードで塞ぐ案(未実施)**: `reusable-infra-deploy.yml` と `reusable-deploy-backend.yml` の `actions/checkout` の直後に、`environment` が `prod` のときだけ、`./.github/actions/check-main-sha` を `sha: ${{ github.sha }}` で呼ぶ。`guard` のあとのジョブの中で動くので、`qa` のあいだに `main` が進んでいれば失敗し、`--failed` の再実行でもそのジョブは検査し直される
 - PR 上での `plan` は未実装(`ci.yml` には含めていない)。`reusable-infra-deploy.yml` の `apply: false` で追加できる
 
 ### prod の保護(承認なし)
