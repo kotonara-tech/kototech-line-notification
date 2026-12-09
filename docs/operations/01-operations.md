@@ -34,7 +34,7 @@
 flowchart LR
     F[feature/* fix/* chore/*] -->|PR + ci| D[develop]
     D -->|push で自動| Dev[dev 環境にデプロイ]
-    D -->|リリース PR + ci| M[main]
+    D -->|リリース PR + ci + release-source| M[main]
     M -->|手動起動で承認なしに| Prod[prod 環境にデプロイ]
     H[hotfix/*<br/>main から切る] -->|PR + ci| M
     M -.->|バックマージ| D
@@ -111,14 +111,15 @@ git push --force-with-lease --force-if-includes origin <作業ブランチ名>
 
 フェーズ 1 では、手順 1〜3 の PR を省略し、`develop` から `main` へマージしてよい。
 
-1. `develop` から `main` への PR を作る(リリース PR)
-2. `ci` が通ることを確認し、レビューを受ける
+1. `develop` から `main` への PR を作る(リリース PR)。**リリースするマイルストーンを設定する**([04-release-gate.md](04-release-gate.md) の「リリース PR のマイルストーン」)
+2. `ci` と `release-source`(マージ元の検査。下記「リリース元の検査」)が通ることを確認し、リリースゲートのコメント([04-release-gate.md](04-release-gate.md))で、マイルストーンの Issue の状況を読んで、レビューを受ける。必須のステータスチェックは未設定なので、検査が失敗していてもマージできてしまう。ゲートは、未完了の Issue があってもマージを止めない
 3. **merge commit** で `main` へマージする(`main` と `develop` の履歴を揃え、差分が溜まらないようにする)
 4. マージのあとに、`apply-to-prod` を、最新の `main` の先頭の SHA を入力し、`apply` を false(plan のみ)にして起動する。起動の直後に、ジョブ名が `terraform (plan)` であることを確かめる(`terraform (plan / apply)` なら、`apply` の付け忘れ。すぐにキャンセルする)。ステップサマリの「削除を含む変更」と計画を読む
 5. `deploy-to-prod` を手動で起動する。4 と同じ SHA を入力する(一致しないと、最初のジョブ `guard` が失敗して、何も動かない)。**Environment `prod` の承認は待たない**(D36)ので、`guard` と `qa` が通ると、そのまま prod へデプロイされる。止めたいときは、`apply` が始まる前に、実行をキャンセルする。実行中の画面で `plan` を読んでから止めることは当てにしない(計画の確認は、手順 4 で済ませる。[03-release.md](03-release.md) の「起動した実行を止める」)
 6. デプロイ後、prod の動作を確認する
 7. `main` のマージコミットにバージョンタグを付け、リリースノートを書く(下記「リリースとバージョニング」)
 
+- `deploy-to-prod` の `infra` ジョブは、認証の前に、デプロイするコミットが `develop` で検証済みの内容かを検査する(下記「リリース元の検査」)
 - リリース PR のマージ(`main` への push)では、どのデプロイも自動で起動しない。`deploy-to-dev` は `develop` が変わらないため起動せず、`deploy-to-prod` は手動起動のみ
 - マージ直後の `main` と `develop` は、内容が同じ(`main` に増えるのは、マージコミットだけ)。リリースのあとに、`main` を `develop` へ反映する必要はない
 - 起動のコマンド、SHA の取り方、確認を含む手順書は、[03-release.md](03-release.md) にある。起動の検査(`guard`)は、[../engineering/02-infra.md](../engineering/02-infra.md) の「CD」
@@ -136,6 +137,7 @@ git push --force-with-lease --force-if-includes origin <作業ブランチ名>
 
 1. `main` から `hotfix/*` を切って修正する
 2. `main` へ PR を作り、`ci` と承認を経てマージする。マージのあとに、`apply-to-prod` の plan のみの実行で計画を読んでから、`deploy-to-prod` を手動で起動して(最新の `main` の SHA を入力)、prod へデプロイする
+   - `main` 宛ての PR の `release-source` は、`hotfix/*` を対象外として通す。デプロイ時の検査は、`main` から切ったブランチのマージを、警告つきで通す(下記「リリース元の検査」)。リリースゲートのコメントも付くが、リリースの確認には使わない([04-release-gate.md](04-release-gate.md))
 3. 同じ修正を `develop` へバックマージする(`main` → `develop` の PR)
    - スカッシュマージで `develop` への push になり、`deploy-to-dev` が起動する。修正が `develop` に入る(内容が変わる)ので、dev にも配備される
    - `develop` が、すでに同じ修正を持っていて、内容が変わらないときは、自動で配備が飛ばされる(「デプロイとの対応」の「差分がないときの動き」)
@@ -159,7 +161,7 @@ GitHub の Settings → Rules → Rulesets で設定している。リポジト�
 
 ### リリース元の検査
 
-`develop` で検証されていないコミットが、`main`(= prod)に入らないようにする。`develop` → `main` の流れを、手順書だけでなく CI でも確かめる。ただし、強制する仕組みではなく、うっかりを防ぐ検査である(下の「限界」)。検査の本体は composite action `.github/actions/check-release-source`(判定は `check.sh`)で、2 か所から呼ぶ。
+`develop` で検証されていないコミットが、`main`(= prod)に入らないようにする。`develop` → `main` の流れを、手順書だけでなく CI でも確かめる。ただし、強制する仕組みではなく、うっかりを防ぐ検査である(下の「限界」。決定は [00-openquestion.md](../engineering/00-openquestion.md) の D37〜D39)。検査の本体は composite action `.github/actions/check-release-source`(判定は `check.sh`)で、2 か所から呼ぶ。
 
 | 場面 | 呼び出し元 | 確かめること |
 | --- | --- | --- |
@@ -250,6 +252,7 @@ GitHub の Settings → Rules → Rulesets で設定している。リポジト�
 | 契機 | ワークフロー | 環境 |
 | --- | --- | --- |
 | PR(任意のブランチ) | `ci` | なし(QA のみ) |
+| `main` 宛ての PR | `check-release-source`、`release-gate` | なし(マージ元の検査と、マイルストーンの Issue の表示) |
 | `develop` へ push | `deploy-to-dev`(QA → インフラ → アプリ) | dev |
 | 手動(任意のブランチ) | `deploy-to-dev` | dev |
 | 手動(`main` のみ。最新の `main` の SHA が必須) | `deploy-to-prod`(`guard` → QA → インフラ → アプリ) | prod(承認なし) |
@@ -303,7 +306,7 @@ Issue と PR のタイトルは、**領域のプレフィックス**で始める
 
 - テンプレート(`.github/ISSUE_TEMPLATE/task.md`)の「背景」と「具体的にやること」を埋める
 - 1 つの Issue は、1 つの目的に絞る
-- 「具体的にやること」に、チェックボックスは使わない(PR テンプレートと同じ)。進み具合は、Issue の本文の箇条書きを更新する(終わった項目に「済」と書く、取り消し線を引く)か、コメントで報告する。PR で閉じる Issue は、マージで閉じるため、追うのは閉じる前の長い Issue だけでよい。すでに起票した Issue は、書き換えずに残す
+- 「具体的にやること」に、チェックボックスは使わない(PR テンプレートと同じ)。進み具合は、Issue の本文の箇条書きを更新する(終わった項目に「済」と書く、取り消し線を引く)か、コメントで報告する。PR で閉じる Issue は、マージで閉じるため、追うのは閉じる前の長い Issue だけでよい。すでに起票した Issue は、書き換えずに残す。この規則と、起票の実態(スキル `issue-professional` はチェックボックスで書く)は食い違っている。どちらに揃えるかは未決(Q27)
 - 本文の構成、ボードの項目、`gh` コマンドの注意点(マイルストーンの `gh` の操作を含む)は、スキル `issue-professional`(`.claude/skills/issue-professional/SKILL.md`)にまとめている
 - マイルストーンの命名と期間、親 Issue と子 Issue の使い方、領域ラベルと、`main` 宛ての PR に出るリリースゲートは、[04-release-gate.md](04-release-gate.md) にまとめている
 
@@ -315,7 +318,7 @@ Issue と PR のタイトルは、**領域のプレフィックス**で始める
 - ほかの Issue に関わる(閉じない)ときは、`Ref #番号` に書く
 - タイトルは、プレフィックスで始める。ブランチ名は、`<種類>/<Issue番号>-<短い説明>`
 - 1 つの PR は、1 つの目的に絞る
-- **Milestone を付ける**。この PR で閉じる(`Closes`)Issue と同じ Milestone にする。Issue に Milestone が無いときは、先に Issue に付ける(PR にだけ付けない)
+- **Milestone を付ける**。この PR で閉じる(`Closes`)Issue と同じ Milestone にする。Issue に Milestone が無いときは、先に Issue に付ける(PR にだけ付けない)。閉じる Issue を持たないリリース PR(`develop` → `main`)には、リリースするマイルストーンを付ける([04-release-gate.md](04-release-gate.md) の「リリース PR のマイルストーン」)
 - **担当者(Assignee)は、PR の作成者自身**にする
 - **レビュアーは、自動ではリクエストしない**。リクエストすると、相手に通知が飛ぶため。レビュアーは、人が必要なときに指定する(AI やスクリプトが PR を作るときも、`gh pr create` に `--reviewer` を付けない)。Milestone・担当者・レビュアーの扱いは D34
 - PR を作るときの順番は、スキル `pr-professional`(`.claude/skills/pr-professional/SKILL.md`)にまとめている

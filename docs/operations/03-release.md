@@ -6,7 +6,7 @@
 
 **Environment `prod` の承認は待たない**(D36)。起動した実行は、止めない限り、そのまま prod へ反映される。そのため、計画の確認は、起動の**前**に済ませる(`apply-to-prod` を plan のみで先に実行する)。起動したあとに止められるのは、`apply` が始まる前まで(「起動した実行を止める」)。
 
-**検証の状態**: この手順書は、workflow・設定・`gh` の読み取りで確かめて書いた。リリースを通して実行しての確認は、未実施。手動起動と SHA の入力(`guard`)も、実際の実行では未確認(判定のシェルは、ローカルで確かめた)。plan のみの実行(`apply-to-prod` の `-f apply=false`)と、実行のキャンセルで止める手順も、実際の実行では未確認(特に、`plan` の途中でキャンセルしたときに、state のロックが残らないか)。確かめる項目は「最初の起動で確かめること」にある。最初のリリースで確かめ、食い違いを直す。
+**検証の状態**: この手順書は、workflow・設定・`gh` の読み取りで確かめて書いた。リリースを通して実行しての確認は、未実施。手動起動と SHA の入力(`guard`)も、実際の実行では未確認(判定のシェルは、ローカルで確かめた)。plan のみの実行(`apply-to-prod` の `-f apply=false`)と、実行のキャンセルで止める手順も、実際の実行では未確認(特に、`plan` の途中でキャンセルしたときに、state のロックが残らないか)。確かめる項目は「最初の起動で確かめること」にある。`main` 宛ての PR の `release-source` とリリースゲートのコメントも、実際の PR では未確認。最初のリリースで確かめ、食い違いを直す。
 
 ## 前提
 
@@ -80,14 +80,24 @@
 1. リリース PR を作る。タイトルと本文の書き方は未決(Q21)。[01-operations.md](01-operations.md) の「Issue・PR・コミットの書き方」は、1 つの Issue と関連付ける PR を前提にしていて、複数の変更を含むリリース PR には、そのまま当てはまらない
 
    ```
-   gh pr create --base main --head develop --title "<タイトル>" --body "<本文>"
+   gh api 'repos/{owner}/{repo}/milestones' --jq '.[].title'
+   gh pr create --base main --head develop --title "<タイトル>" --body "<本文>" --milestone "<マイルストーン名>"
    ```
 
-2. `ci` の全ジョブが成功することを確かめる。必須ステータスチェックが設定されるまでは、失敗していてもマージできてしまうので、**目で確かめる**([01-operations.md](01-operations.md) の「運用フェーズ」の「現在の状態」)
+   - `<マイルストーン名>` は、**リリースするマイルストーン**(1 行目の一覧から選ぶ。命名と期間は [04-release-gate.md](04-release-gate.md))。リリースゲートは、このマイルストーンの Issue を表示する
+   - 付け忘れたときは `gh pr edit <PR 番号> --milestone "<マイルストーン名>"`。付けると、ゲートが動き直す
+
+2. `ci` の全ジョブと `release-source` が成功することを確かめ、リリースゲートのコメントを読む。必須ステータスチェックが設定されるまでは、失敗していてもマージできてしまうので、**目で確かめる**([01-operations.md](01-operations.md) の「運用フェーズ」の「現在の状態」)
 
    ```
    gh pr checks <PR 番号> --watch
+   gh pr view <PR 番号> --json comments --jq '.comments[] | select(.body | startswith("<!-- release-gate -->")) | .body'
    ```
+
+   - `release-source` は、PR の head が `develop` の先頭と同一かの検査。失敗したら、マージしない([01-operations.md](01-operations.md) の「リリース元の検査」の「失敗したとき」)。一覧に出ないときは、PR が競合していないかを確かめる(競合のある PR では動かない)
+   - ゲートのコメントでは、マイルストーン名、済 / 対象の数、未の Issue、「対象外」の親 Issue の子の状況、末尾の「更新」の時刻を読む。ゲートは**情報の提示だけ**で、未の Issue があってもチェックは成功になる。チェックの成否ではなく、コメントの中身を読み、出してよいかを人が判断する([04-release-gate.md](04-release-gate.md))
+   - Issue を閉じただけでは、コメントは更新されない。最新にするには、`gh run list --workflow release-gate.yml --limit 3` で実行の ID を調べ、`gh run rerun <ID>` で再実行する
+   - コメントが出ないときは、`release-gate` の実行の Summary と警告を読む([04-release-gate.md](04-release-gate.md) の「取得やコメントに失敗したとき」)
 
 3. レビューを受ける。事前確認の 3・4 で見た差分を伝える。他の人の Approve の必須化が設定されるまでは、Approve がなくてもマージはできる。ただし、[01-operations.md](01-operations.md) のリリースフローは、レビューを受けることにしている
 4. **マージコミット**でマージする。`--delete-branch` は付けない(`develop` を消さない)
@@ -231,6 +241,8 @@ git fetch --tags origin
 | 症状 | 状態 | 対処 |
 | --- | --- | --- |
 | リリース PR の `ci` が失敗する | `main` は変わらない | `develop` を直す(作業ブランチ → `develop` の PR)。リリース PR の head は `develop` なので、PR に反映され、`ci` が再実行される |
+| リリース PR の `release-source` が失敗する | `main` は変わらない。必須のチェックではないので、マージ自体はできてしまう | マージしない。[01-operations.md](01-operations.md) の「リリース元の検査」の「失敗したとき」に従う |
+| `deploy-to-prod` の `infra` の「リリース元を検査する」が失敗する | 認証より前で止まり、prod は変わらない。`deploy` は動かない。ただし `main` は更新済み | [01-operations.md](01-operations.md) の「リリース元の検査」の「失敗したとき」に従う。検証されていないコミットを取り消すまで、次のリリースも `apply-to-prod` も実行しない |
 | `deploy-to-prod` の `guard` が失敗する | `qa` 以降は動かず、prod は変わらない | 失敗のメッセージ(Actions の実行の画面のアノテーション。`gh run view <ID> --log-failed`)を読む。起動した ref が `main` でない、SHA が 40 桁の 16 進でない、SHA が最新の `main` の先頭と違う、起動したコミットが最新の `main` の先頭と違う、先頭を取得できない、のいずれか。手順 5 から SHA を取り直し、手順 6(plan のみ)からやり直す。取得できないときは、時間をおいて、同じ手順を起動し直す |
 | `deploy-to-prod` の `qa` が失敗する | `infra` と `deploy` は動かず、prod は変わらない。ただし `main` は更新済み | 一時的な失敗で、`main` が進んでいないなら、`gh run rerun <ID> --failed`(下の説明)。コードの問題なら、直して再度リリースするか、急ぐなら hotfix で出す |
 | `infra` が「削除を含む変更」で止まる(意図しない削除) | 削除のガードが、`apply` の前に止めた。prod は変わらない。`deploy` は動いていない | ステップサマリの一覧を読む。意図したものと確かめられるまで、`allow_destroy` を `true` にしない。変数の空白などの原因を調べる([02-recovery.md](02-recovery.md)) |
@@ -294,7 +306,9 @@ prod の緊急修正の手順。フローの定義は [01-operations.md](01-oper
    gh pr create --base main
    ```
 
-4. `ci` を確かめ、レビューを受ける。Approve の必須化が設定されるまでは、Approve がなくてもマージはできる。ただし、[01-operations.md](01-operations.md) の hotfix フローは、`ci` と承認を経てマージすることにしている
+   - マイルストーンは、閉じる Issue と同じものを付ける([01-operations.md](01-operations.md) の「Issue・PR・コミットの書き方」の「PR」)
+
+4. `ci` と、`release-source` が(`hotfix/*` は対象外として)成功することを確かめ、レビューを受ける。Approve の必須化が設定されるまでは、Approve がなくてもマージはできる。ただし、[01-operations.md](01-operations.md) の hotfix フローは、`ci` と承認を経てマージすることにしている
 
    ```
    gh pr checks <PR 番号> --watch
