@@ -17,11 +17,14 @@ function check(name, problems) {
   for (const p of problems) console.log(`         ${p}`);
 }
 
+// Git worktree の置き場所。中身はリポジトリの写しなので、検査しない(.claude の他の場所は検査する)
+const WORKTREES = join(ROOT, ".claude/worktrees");
+
 function walk(dir, ext) {
   if (!existsSync(dir)) return [];
   return readdirSync(dir).flatMap((name) => {
     const p = join(dir, name);
-    if (name === ".terraform" || name === "node_modules") return [];
+    if (name === ".terraform" || name === "node_modules" || p === WORKTREES) return [];
     return statSync(p).isDirectory() ? walk(p, ext) : p.endsWith(ext) ? [p] : [];
   });
 }
