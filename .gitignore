@@ -1,0 +1,2 @@
+# Git worktree の置き場所(リポジトリの写しになるので、追跡しない)
+.claude/worktrees/

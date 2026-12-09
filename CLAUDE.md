@@ -7,12 +7,13 @@
 ## ディレクトリ
 
 - `docs/engineering/` 設計ドキュメント
+- `docs/operations/` 運用ルール・リリース手順・復旧手順・リリースゲート
 - `docs/mocks/` Flex Message の HTML モック(全シナリオ)
 - `backend/` バックエンド (Go, Cloud Run Job)。`make test` / `lint` / `integration-test` / `build`
 - `infra/terraform/` インフラ (`bootstrap` / `env/{dev,prod}` / `modules`)
 - `docs/infra/` インフラ構成図
 - `scripts/verify.mjs` ドキュメントと GitHub Actions(yml)の簡単な検査(`make verify` から呼ばれる)
-- `.claude/skills/` 開発用スキル: `go-professional`(backend の Go)、`infra-professional`(Terraform / GCP)、`docs-professional`(ドキュメント)、`verify-professional`(完了前の検証)。該当する作業の前に参照する
+- `.claude/skills/` 開発用スキル: `go-professional`(backend の Go)、`infra-professional`(Terraform / GCP)、`docs-professional`(ドキュメント)、`verify-professional`(完了前の検証)、`issue-professional`(Issue を作る・直す・ボードに載せる)、`pr-professional`(PR の作成)。該当する作業の前に参照する
 
 ## 方針
 

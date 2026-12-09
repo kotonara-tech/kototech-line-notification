@@ -57,7 +57,8 @@ make verify
 | 対象 | ルール |
 | --- | --- |
 | ドキュメント | 相対リンクが存在する / 参照する `Q` `D` の番号が `00-openquestion.md` にある / 廃止した用語(`TASK`、`LINE_CHANNEL_ACCESS_TOKEN` など)が残っていない / `docs/README.md` が 100 行以内 |
-| yml | タブ文字がない / 呼ぶ reusable workflow が存在する / **呼び出し先が `id-token: write` を要求するとき、呼び出し側も許可している** / `needs` が存在するジョブを指す / **`working-directory` があるジョブで、`checkout` より前に `run` していない** / 使う `vars.*` が `02-infra.md` の表にある / `terraform apply` するワークフローが必須の変数を `TF_VAR_*` で渡す / `apply` を `cancel-in-progress: true` で中断しない |
+| yml | タブ文字がない / 呼ぶ reusable workflow が存在する / 呼ぶローカル action(`uses: ./.github/actions/*`)に `action.yml` がある / **呼び出し先が `id-token: write` を要求するとき、呼び出し側も許可している** / `needs` が存在するジョブを指す / **`working-directory` があるジョブで、`checkout` より前に `run` していない** / 使う `vars.*` が `02-infra.md` の表にある / `terraform apply` するワークフローが必須の変数を `TF_VAR_*` で渡す / `apply` を `cancel-in-progress: true` で中断しない |
+| prod 系 workflow(`deploy-to-prod.yml`・`apply-to-prod.yml`) | `workflow_dispatch` だけで起動する(`push`・`schedule` などの自動トリガーがない) / 入力 `sha` が `required: true`・`type: string` / 最初のジョブが `guard` で、ほかのすべてのジョブが `needs` で(間接でもよい)`guard` を待つ / `guard` が `./.github/actions/check-main-sha` に `sha: ${{ inputs.sha }}` を渡す / `guard` のジョブと `check-main-sha` のステップに `if:`・`continue-on-error:` がなく、ほかのジョブの `if:` に `always()`・`cancelled()`・`failure()` がない。`guard` の中身(`main` の先頭との比較)は見ない。`run: |` など複数行の文字列の中身は、YAML のキーと区別しない |
 
 ## GitHub Actions の論理検証
 
@@ -89,8 +90,12 @@ Actions はローカルで動かせない(`act` も、WIF・Environment・承認
 
 **C. 変数・Environment・コンテキスト**
 - 使う `vars.*` は、GitHub に**実際に登録されているか**。値は正しいか(空、**先頭・末尾の空白**、別環境の値)。→ `gh variable list --env <env>` で確かめる
+- 前後の空白は、目で見ても分からない。次のコマンドで、前後に空白(ゼロ幅スペース・BOM を含む)のある変数の**名前だけ**を出す(何も出なければ問題なし)。リポジトリの変数は `--env` を外す。デプロイの最初の手順(`.github/actions/check-vars`)も同じ検査をするが、手元で先に確かめる
+  ```
+  gh variable list --env <env> --json name,value | jq -r '.[] | select(.value | test("\\A[\\s\\x{200b}\\x{feff}]|[\\s\\x{200b}\\x{feff}]\\z")) | .name'
+  ```
 - `${{ vars.X || '既定' }}` は、未設定と空文字の両方で既定になる。空白だけの値は、既定にならない
-- Environment の承認(Required reviewers)は、**ジョブごと**に求められる。承認が何回入るか
+- Environment `prod` / `dev` は、承認者(Required reviewers)を設定しておらず、承認を待たない(D36)。起動した実行は、止めない限り、そのまま進む。止める手段は、起動の前の確認(`apply-to-prod` の plan のみの実行)と、`apply` が始まる前のキャンセルだけ。承認を再開した場合は、承認が**ジョブごと**に求められるので、何回入るかを確かめる(`docs/engineering/02-infra.md` の「承認を再開するとき」)
 - PR のとき `github.ref` は `refs/pull/N/merge`。WIF の `attribute_condition`(prod は `refs/heads/main` のみ)に、**合うか**
 
 **D. 条件・トリガー・スキップ**
@@ -100,6 +105,7 @@ Actions はローカルで動かせない(`act` も、WIF・Environment・承認
 
 **E. 実行の安全性**
 - `plan` の結果を、**そのまま** `apply` するか(保存したプラン)。`destroy` / `replace` が含まれるときは、**何が消えるか**を読む
+- `apply` の前に、**削除のガード**があるか(`reusable-infra-deploy.yml`: `delete` / `replace` を含む計画を、`allow_destroy` が false なら止める)。Environment `prod` は承認を待たず(D36)、`plan` を見る機会がないまま `apply` に進むので、このガードが止め役になる。ガードを外していないか、`deploy-to-*` が `allow_destroy` を true で渡していないか。ガードの `jq` を変えたら、削除・replace・変更なし・`resource_changes` が無い計画の、サンプルの JSON で確かめる
 - `deletion_protection` が有効なリソースが `tainted` になると、作り直しで止まる。実体が健全なら `untaint`
 - 失敗して途中で止まったとき、**再実行しても安全か**(冪等か)。中途半端な状態から、続きを実行できるか
 - 同じ環境の `apply` が並列にならないか(`concurrency`)
