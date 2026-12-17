@@ -155,10 +155,11 @@ type Program struct {
     location      string
     startAt       time.Time
     notifyEnabled bool
+    destinations  []Destination // このプログラムを通知する配信先(工程表の行ごとに決まる)
     notifiedAt    map[Destination]time.Time // 配信先ごと
 }
 
-// 配信先 d への通知対象か。開始まで leadTime 以内で、開始前で、未通知。
+// 配信先 d への通知対象か。d がこのプログラムの配信先に含まれ、開始まで leadTime 以内で、開始前で、未通知。
 func (p *Program) IsDueForNotice(d Destination, now time.Time, lead LeadTime) bool
 
 // 通知済みにする。すでに通知済みならエラー(冪等性をドメインで守る)

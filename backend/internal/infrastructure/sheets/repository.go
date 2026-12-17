@@ -25,6 +25,7 @@ const (
 	headerEvent    = "イベント名"
 	headerNotify   = "通知する"
 	headerNotified = "通知済み"
+	headerSendTo   = "配信先"
 )
 
 // notifiedHeaders は、配信先ごとの、通知済みを記録する列のヘッダー名。
@@ -56,8 +57,8 @@ type Config struct {
 
 // columns は、ヘッダーから求めた列の位置(0 始まり。なければ -1)。
 type columns struct {
-	date, start, name, location, event, notify int
-	notified                                   map[program.Destination]int // 使う配信先の分だけ
+	date, start, name, location, event, notify, sendTo int
+	notified                                           map[program.Destination]int // 使う配信先の分だけ
 }
 
 // Repository は program.Repository の実装。
@@ -128,6 +129,7 @@ func (r *Repository) load(ctx context.Context, logger *slog.Logger) (snapshot, e
 		rows:     make(map[program.ID]int, len(values)),
 		cols:     cols,
 	}
+	unconfigured := map[program.Destination]int{} // この環境で設定されていない配信先 → 指定している行の数
 	for i := 1; i < len(values); i++ {
 		sheetRow := i + 1
 		p, err := r.parseRow(values[i], cols)
@@ -143,8 +145,20 @@ func (r *Repository) load(ctx context.Context, logger *slog.Logger) (snapshot, e
 				slog.Int("row", sheetRow), slog.String("program", p.Name()))
 			continue
 		}
+		if cols.sendTo >= 0 {
+			for d := range notifiedHeaders {
+				if p.SendsTo(d) && !slices.Contains(r.destinations, d) {
+					unconfigured[d]++
+				}
+			}
+		}
 		snap.rows[p.ID()] = sheetRow
 		snap.programs = append(snap.programs, p)
+	}
+	// 行ごとに出すと、同じ警告が並ぶため、配信先ごとにまとめる
+	for d, n := range unconfigured {
+		logger.Warn("設定されていない配信先が指定されているため、その配信先へは送らない",
+			slog.String("destination", string(d)), slog.Int("rows", n))
 	}
 	return snap, nil
 }
@@ -195,7 +209,7 @@ func (r *Repository) Save(ctx context.Context, p *program.Program, d program.Des
 var errBlankRow = errors.New("空行")
 
 // knownHeaders は、アプリが読む列のヘッダー名。
-var knownHeaders = []string{headerDate, headerStart, headerName, headerLocation, headerEvent, headerNotify, headerNotified, notifiedHeaders[program.DestinationSlack]}
+var knownHeaders = []string{headerDate, headerStart, headerName, headerLocation, headerEvent, headerNotify, headerNotified, notifiedHeaders[program.DestinationSlack], headerSendTo}
 
 // similarHints は、任意の列の打ち間違いを見つけるための手がかり。
 // 見出しがこの語を含むのに、正しいヘッダー名と一致しないときに警告する。
@@ -203,6 +217,8 @@ var similarHints = []struct{ word, want string }{
 	{"通知", headerNotify},
 	{"場所", headerLocation},
 	{"イベント", headerEvent},
+	{"配信", headerSendTo},
+	{"送信先", headerSendTo},
 }
 
 func normalizeHeader(v any) string {
@@ -252,7 +268,7 @@ func findColumns(header []any, destinations []program.Destination) (columns, []s
 	c := columns{
 		date: find(headerDate), start: find(headerStart), name: find(headerName),
 		location: find(headerLocation), event: find(headerEvent),
-		notify:   find(headerNotify),
+		notify: find(headerNotify), sendTo: find(headerSendTo),
 		notified: make(map[program.Destination]int, len(destinations)),
 	}
 
@@ -316,12 +332,24 @@ func (r *Repository) parseRow(row []any, c columns) (*program.Program, error) {
 		notifiedAt[d] = t
 	}
 
+	// 配信先の列がない工程表は、設定済みのすべての配信先へ送る(列を足す前の工程表を、そのまま使えるようにするため)。
+	// 列があるのに空欄や読めない値なら、その行をエラーにして、どこにも送らない(誤って全友だちへ送らないため)
+	enabled := !disabledNotify(cell(row, c.notify))
+	destinations := r.destinations
+	if enabled && c.sendTo >= 0 {
+		destinations, err = parseDestinations(cell(row, c.sendTo))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", headerSendTo, err)
+		}
+	}
+
 	return program.New(program.Params{
 		EventName:     text(cell(row, c.event)),
 		Name:          text(nameCell),
 		Location:      text(cell(row, c.location)),
 		StartAt:       combine(date, clock, r.loc),
-		NotifyEnabled: !disabledNotify(cell(row, c.notify)),
+		NotifyEnabled: enabled,
+		Destinations:  destinations,
 		NotifiedAt:    notifiedAt,
 	})
 }
