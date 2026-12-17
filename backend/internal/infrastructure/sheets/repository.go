@@ -27,6 +27,13 @@ const (
 	headerNotified = "通知済み"
 )
 
+// notifiedHeaders は、配信先ごとの、通知済みを記録する列のヘッダー名。
+// LINE の列は、配信先が LINE だけだったときの名前のまま(既存の工程表を、そのまま使えるようにするため)。
+var notifiedHeaders = map[program.Destination]string{
+	program.DestinationLINE:  headerNotified,
+	program.DestinationSlack: "Slack通知済み",
+}
+
 // gateway は Sheets API への最小限の窓口。テストでは偽物に差し替える。
 type gateway interface {
 	// readAll はシート全体を行ごとに返す。日付・時刻は数値(シリアル値)で返ってくる。
@@ -41,42 +48,54 @@ type Config struct {
 	SheetName     string
 	Location      *time.Location
 	Logger        *slog.Logger
+	// Destinations は、使う配信先。それぞれの通知済みの列が、工程表に必須になる。
+	Destinations []program.Destination
 	// ImpersonateServiceAccount は、借りて呼び出すサービスアカウント(メールアドレス)。空なら借りない。
 	ImpersonateServiceAccount string
 }
 
 // columns は、ヘッダーから求めた列の位置(0 始まり。なければ -1)。
 type columns struct {
-	date, start, name, location, event, notify, notified int
+	date, start, name, location, event, notify int
+	notified                                   map[program.Destination]int // 使う配信先の分だけ
 }
 
 // Repository は program.Repository の実装。
 // 行の位置は保持しない。書き込みのたびに読み直して、その時点の行を探す。
 type Repository struct {
-	gw     gateway
-	loc    *time.Location
-	logger *slog.Logger
+	gw           gateway
+	loc          *time.Location
+	logger       *slog.Logger
+	destinations []program.Destination
 }
 
 var _ program.Repository = (*Repository)(nil)
 
 // New は Google Sheets API を使う Repository を作る。
 func New(ctx context.Context, cfg Config) (*Repository, error) {
+	if len(cfg.Destinations) == 0 {
+		return nil, errors.New("配信先が 1 つも指定されていない")
+	}
+	for _, d := range cfg.Destinations {
+		if _, ok := notifiedHeaders[d]; !ok {
+			return nil, fmt.Errorf("配信先 %q の通知済みを記録する列が、定義されていない", d)
+		}
+	}
 	gw, err := newGoogleGateway(ctx, cfg.SpreadsheetID, cfg.SheetName, cfg.ImpersonateServiceAccount)
 	if err != nil {
 		return nil, err
 	}
-	return newRepository(gw, cfg.Location, cfg.Logger), nil
+	return newRepository(gw, cfg.Location, cfg.Logger, cfg.Destinations...), nil
 }
 
-func newRepository(gw gateway, loc *time.Location, logger *slog.Logger) *Repository {
+func newRepository(gw gateway, loc *time.Location, logger *slog.Logger, destinations ...program.Destination) *Repository {
 	if loc == nil {
 		loc = time.UTC
 	}
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
-	return &Repository{gw: gw, loc: loc, logger: logger}
+	return &Repository{gw: gw, loc: loc, logger: logger, destinations: destinations}
 }
 
 // snapshot は、ある時点の工程表の内容。
@@ -96,7 +115,7 @@ func (r *Repository) load(ctx context.Context, logger *slog.Logger) (snapshot, e
 	if len(values) == 0 {
 		return snapshot{}, errors.New("工程表が空(1 行目にヘッダーが必要)")
 	}
-	cols, warnings, err := findColumns(values[0])
+	cols, warnings, err := findColumns(values[0], r.destinations)
 	if err != nil {
 		return snapshot{}, err
 	}
@@ -139,16 +158,16 @@ func (r *Repository) ListAll(ctx context.Context) ([]*program.Program, error) {
 	return snap.programs, nil
 }
 
-// Save は、通知済みの日時を「通知済み」列に書き込む。
+// Save は、配信先 d へ通知した日時を、その配信先の通知済みの列に書き込む。
 //
 // 書き込む直前に工程表を読み直し、その時点でのプログラムの行を探す。
 // ListAll のあとに、運用者が行を挿入・削除・並べ替えしても、別のプログラムを通知済みにしないため。
 // 読み直しから書き込みまでの間の編集は防げない(Sheets API に、条件つきの書き込みがない)が、
 // その窓は 1 回の API 呼び出しの間だけで、数百ミリ秒に収まる。
-func (r *Repository) Save(ctx context.Context, p *program.Program) error {
-	at := p.NotifiedAt()
-	if at == nil {
-		return fmt.Errorf("通知済みではないプログラムは保存できない: %s", p.Name())
+func (r *Repository) Save(ctx context.Context, p *program.Program, d program.Destination) error {
+	at, ok := p.NotifiedAt(d)
+	if !ok {
+		return fmt.Errorf("%s へ通知済みではないプログラムは保存できない: %s", d, p.Name())
 	}
 
 	// 読み直しの警告は ListAll で出しているため、ここでは出さない(毎回の重複を避ける)
@@ -156,23 +175,27 @@ func (r *Repository) Save(ctx context.Context, p *program.Program) error {
 	if err != nil {
 		return err
 	}
+	col, ok := snap.cols.notified[d]
+	if !ok {
+		return fmt.Errorf("配信先 %s の通知済みを記録する列がない(設定されていない配信先)", d)
+	}
 	row, ok := snap.rows[p.ID()]
 	if !ok {
 		return fmt.Errorf("%w: %s(読み取り後に、行が変更・削除された可能性がある)", program.ErrNotFound, p.Name())
 	}
 	for _, fresh := range snap.programs {
-		if fresh.ID() == p.ID() && fresh.IsNotified() {
+		if fresh.ID() == p.ID() && fresh.IsNotified(d) {
 			// すでに通知済みが記録されている(別の実行が先に書いた、または手で入力された)。上書きしない
 			return nil
 		}
 	}
-	return r.gw.writeCell(ctx, row, snap.cols.notified, at.In(r.loc).Format(time.RFC3339))
+	return r.gw.writeCell(ctx, row, col, at.In(r.loc).Format(time.RFC3339))
 }
 
 var errBlankRow = errors.New("空行")
 
 // knownHeaders は、アプリが読む列のヘッダー名。
-var knownHeaders = []string{headerDate, headerStart, headerName, headerLocation, headerEvent, headerNotify, headerNotified}
+var knownHeaders = []string{headerDate, headerStart, headerName, headerLocation, headerEvent, headerNotify, headerNotified, notifiedHeaders[program.DestinationSlack]}
 
 // similarHints は、任意の列の打ち間違いを見つけるための手がかり。
 // 見出しがこの語を含むのに、正しいヘッダー名と一致しないときに警告する。
@@ -190,7 +213,7 @@ func normalizeHeader(v any) string {
 // 実行は止めないが、運用で気づくべき点(見出しの重複、任意の列の打ち間違いの疑い)は警告として返す。
 // 任意の列の見出しを打ち間違えると、その列は黙って無視されるため、とくに「通知する」の打ち間違いは、
 // 通知しないつもりの行まで通知してしまう。
-func findColumns(header []any) (columns, []string, error) {
+func findColumns(header []any, destinations []program.Destination) (columns, []string, error) {
 	idx := map[string]int{}
 	var warnings []string
 	for i, h := range header {
@@ -229,14 +252,23 @@ func findColumns(header []any) (columns, []string, error) {
 	c := columns{
 		date: find(headerDate), start: find(headerStart), name: find(headerName),
 		location: find(headerLocation), event: find(headerEvent),
-		notify: find(headerNotify), notified: find(headerNotified),
+		notify:   find(headerNotify),
+		notified: make(map[program.Destination]int, len(destinations)),
+	}
+
+	type requirement struct {
+		col  int
+		name string
+	}
+	required := []requirement{{c.date, headerDate}, {c.start, headerStart}, {c.name, headerName}}
+	// 通知済みを記録できないまま送ると、実行のたびに同じ通知を送ってしまうため、使う配信先の列は必須にする
+	for _, d := range destinations {
+		c.notified[d] = find(notifiedHeaders[d])
+		required = append(required, requirement{c.notified[d], notifiedHeaders[d]})
 	}
 
 	var missing []string
-	for _, req := range []struct {
-		col  int
-		name string
-	}{{c.date, headerDate}, {c.start, headerStart}, {c.name, headerName}, {c.notified, headerNotified}} {
+	for _, req := range required {
 		if req.col < 0 {
 			missing = append(missing, req.name)
 		}
@@ -270,14 +302,18 @@ func (r *Repository) parseRow(row []any, c columns) (*program.Program, error) {
 		return nil, fmt.Errorf("%s: %w", headerStart, err)
 	}
 
-	var notifiedAt *time.Time
-	if raw := text(cell(row, c.notified)); raw != "" {
+	notifiedAt := make(map[program.Destination]time.Time, len(c.notified))
+	for d, col := range c.notified {
+		raw := text(cell(row, col))
+		if raw == "" {
+			continue
+		}
 		// 読めない値が入っていても、「通知済み」として扱う(二重送信を避けるため)
 		t, perr := time.Parse(time.RFC3339, raw)
 		if perr != nil {
 			t = time.Time{}
 		}
-		notifiedAt = &t
+		notifiedAt[d] = t
 	}
 
 	return program.New(program.Params{

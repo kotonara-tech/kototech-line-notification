@@ -2,13 +2,13 @@
 
 ## 目的
 
-ことならテックプロジェクトのイベント進行(工程表)に合わせて、LINE 公式アカウントからイベント参加者・関係者へ通知を送る。
+ことならテックプロジェクトのイベント進行(工程表)に合わせて、LINE 公式アカウントからイベント参加者・関係者へ通知を送る。Slack を設定した環境では、同じ通知を Slack のチャンネルにも送る。
 
 ## 前提
 
 - イベント内の各プログラムは、スプレッドシートの**工程表(タイムテーブル)**に記録されている
 - 通知は工程表の内容に従って送る。工程表が唯一の情報源(Single Source of Truth)
-- エンドユーザーとの接点は **LINE のメッセージ送信画面のみ**(独自の Web/アプリ UI は持たない)
+- エンドユーザーとの接点は **LINE と Slack のメッセージのみ**(独自の Web/アプリ UI は持たない)
 - 運用者は工程表(スプレッドシート)を編集するだけで通知内容が変わる
 
 ## 最重要要件
@@ -37,6 +37,7 @@ Cloud Run は **Job** として使う。HTTP エンドポイントを持たず�
 | Secret Manager | LINE チャネルシークレット等の秘匿情報(アクセストークンは保管せず、アプリが実行のたびに発行する) |
 | Sheets API | 工程表の読み書き |
 | LINE Messaging API | メッセージ送信 |
+| Slack Web API | メッセージ送信(任意。1 つのチャンネルへ投稿) |
 
 ```mermaid
 flowchart LR
@@ -44,6 +45,7 @@ flowchart LR
     Run -->|シークレット取得| SM[Secret Manager]
     Run -->|工程表の読み書き| Sheet[(スプレッドシート)]
     Run -->|Messaging API| LINE[LINE]
+    Run -->|chat.postMessage| Slack[Slack<br/>任意]
 ```
 
 ![architecture](../infra/architecture.png)

@@ -1,3 +1,4 @@
 project_id     = "your-gcp-project-id"
 spreadsheet_id = "your-spreadsheet-id"
 line_channel_id = "1234567890" # LINE チャネルの ID(数字だけ)
+# slack_channel_id = "C0123456789" # 任意。Slack にも配信するときだけ

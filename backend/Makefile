@@ -12,8 +12,9 @@ help: ## コマンド一覧を表示する
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
 
 .PHONY: test
+# -count=1: 結果のキャッシュを使わない。docs/catalog はモジュールの外にあり、変えてもキャッシュが無効にならないため
 test: ## ユニットテストを実行する(外部 API は叩かない)
-	go test -race -cover ./...
+	go test -race -cover -count=1 ./...
 
 .PHONY: lint
 lint: ## go vet(integration タグ付きのコードも含む)と golangci-lint を実行する

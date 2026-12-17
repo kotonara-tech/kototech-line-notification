@@ -5,6 +5,7 @@ import (
 )
 
 // startingSoonText は、プログラムがまもなく始まることを伝える、テキストメッセージのテンプレート。
+// 正本は docs/catalog/starting-soon/line.tmpl。食い違うと、catalog_test.go が失敗する。
 // イベント名と場所は、あるときだけ出す。
 const startingSoonText = `{{if .EventName}}【{{.EventName}}】
 {{end}}まもなく開始します
