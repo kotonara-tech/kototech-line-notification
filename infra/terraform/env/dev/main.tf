@@ -1,5 +1,8 @@
 locals {
   env = "dev"
+
+  # チャンネル ID があるときだけ、Slack の設定とトークンを Job に渡す
+  slack_enabled = var.slack_channel_id != ""
 }
 
 module "apis" {
@@ -33,7 +36,9 @@ module "secret_manager" {
   source = "../../modules/secret_manager"
 
   project_id = var.project_id
-  secret_ids = ["line-channel-secret"]
+  # slack-bot-token は、Slack を使う環境(slack_channel_id を設定)だけが参照する。入れ物は常に作り、
+  # 本物の値を登録してから slack_channel_id を設定するので、仮の version は要らない(02-infra.md の「Slack の有効化」)
+  secret_ids = ["line-channel-secret", "slack-bot-token"]
 
   # 仮の version は初回の apply のためだけに要る。dev は本物の値を登録済みなので、1 つも作らない。
   # 新しい Secret を足すときは、その Secret の ID だけを入れる(02-infra.md の初回セットアップ 5)
@@ -54,19 +59,19 @@ module "cloud_run_job_scan" {
   token_creator_members = ["serviceAccount:${module.github_oidc.deployer_service_account}"]
 
   # 同一バイナリを環境変数で切り替える。ROLE がこのプロセスの役割を決める
-  env_vars = {
+  env_vars = merge({
     APP_ENV             = local.env
     ROLE                = "scan"
     SPREADSHEET_ID      = var.spreadsheet_id
     LINE_CHANNEL_ID     = var.line_channel_id
     NOTIFY_LEAD_MINUTES = tostring(var.notify_lead_minutes)
-  }
+  }, local.slack_enabled ? { SLACK_CHANNEL_ID = var.slack_channel_id } : {})
 
   # アクセストークンは保管しない。アプリが LINE_CHANNEL_ID と LINE_CHANNEL_SECRET から、
   # 実行のたびにステートレスなチャネルアクセストークンを発行する
-  secret_env_vars = {
+  secret_env_vars = merge({
     LINE_CHANNEL_SECRET = module.secret_manager.secret_ids["line-channel-secret"]
-  }
+  }, local.slack_enabled ? { SLACK_BOT_TOKEN = module.secret_manager.secret_ids["slack-bot-token"] } : {})
 
   depends_on = [module.apis]
 }

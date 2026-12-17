@@ -55,7 +55,13 @@ type Config struct {
 	LeadMinutes       int
 	LineChannelID     string
 	LineChannelSecret Secret
+	// Slack の設定。両方とも空なら、Slack へは配信しない
+	SlackChannelID string
+	SlackBotToken  Secret
 }
+
+// SlackEnabled は、Slack へ配信するかを返す。
+func (c Config) SlackEnabled() bool { return c.SlackChannelID != "" }
 
 // Error は設定の不備。足りない項目などを、まとめて報告する。
 type Error struct {
@@ -109,6 +115,16 @@ func Load(lookup Lookup) (Config, error) {
 		cfg.SpreadsheetID = require("SPREADSHEET_ID")
 		cfg.LineChannelID = require("LINE_CHANNEL_ID")
 		cfg.LineChannelSecret = Secret(require("LINE_CHANNEL_SECRET"))
+
+		// Slack は任意。片方だけの設定は、設定漏れなので、黙って LINE だけに配信せず、エラーにする
+		cfg.SlackChannelID = get("SLACK_CHANNEL_ID")
+		cfg.SlackBotToken = Secret(get("SLACK_BOT_TOKEN"))
+		switch {
+		case cfg.SlackChannelID != "" && cfg.SlackBotToken == "":
+			problems = append(problems, "SLACK_BOT_TOKEN が未設定(SLACK_CHANNEL_ID とセットで設定する)")
+		case cfg.SlackChannelID == "" && cfg.SlackBotToken != "":
+			problems = append(problems, "SLACK_CHANNEL_ID が未設定(SLACK_BOT_TOKEN とセットで設定する)")
+		}
 
 		cfg.SheetName = get("SHEET_NAME")
 		if cfg.SheetName == "" {

@@ -66,6 +66,26 @@ infra/terraform/
 8. prod も同様に実施
 9. GitHub Actions から Terraform を実行するため、dev / prod のデプロイ用サービスアカウント(`github-deployer@<プロジェクト ID>.iam.gserviceaccount.com`)を `bootstrap/` の `state_admins` に追加して再適用する(state バケットへの読み書き権限)
 
+### Slack の有効化(環境ごと)
+
+Slack へも配信するときの手順。**順番を守る**(トークンの登録や列の追加より先に `SLACK_CHANNEL_ID` を設定すると、デプロイやスキャンが失敗し、LINE への通知も止まる)。
+
+前提: Slack アプリに `chat:write` があり、Bot が送信先のチャンネルに参加している。Token Rotation は無効にする(有効だとトークンが期限切れになる)。
+
+1. Secret `slack-bot-token` の入れ物が、`apply` 済みであることを確かめる(値がなくても、使わない環境の Job には影響しない)
+2. Bot User OAuth Token(`xoxb-`)を登録する。値が履歴に残らないよう、入力を求める形にする
+
+   ```
+   read -rsp 'Bot Token: ' T && printf %s "$T" | gcloud secrets versions add slack-bot-token --data-file=- --project=<プロジェクト ID>; unset T
+   ```
+
+3. 工程表の 1 行目に、見出し `Slack通知済み` の列を足す([04-timetable-sheet.md](04-timetable-sheet.md))
+4. GitHub の Environment variable `SLACK_CHANNEL_ID` に、チャンネル ID を設定する
+5. `deploy-to-*` を実行する。Terraform が、チャンネル ID とトークンを Job に渡す
+
+- やめるとき: `SLACK_CHANNEL_ID` を消して、`apply-to-*` を `allow_destroy: true` で実行する。実行用サービスアカウントから Secret の参照権限を外す(削除を含む)ため、通常のデプロイでは、削除のガードが止める
+- トークンを作り直したとき: 手順 2 だけを行う。次の起動から使われる
+
 ## モジュール
 
 | モジュール | 作成するもの | 主な入力 |
@@ -84,6 +104,7 @@ infra/terraform/
 | GitHub Actions → GCP | Workload Identity Federation(鍵なし)。Provider の条件で対象リポジトリのみ許可。prod は `refs/heads/main` のみ許可。アプリのデプロイと **Terraform の実行**の両方に、同じデプロイ用サービスアカウントを使う |
 | Scheduler → Cloud Run Job | Cloud Run Jobs API(`jobs/<name>:run`)を OAuth で呼ぶ。Scheduler 用サービスアカウントにだけ、その Job への `roles/run.invoker` を付与。Job には公開エンドポイントがない |
 | Cloud Run → Sheets API | Cloud Run 実行用サービスアカウント。工程表スプレッドシートをこのメールに共有(Drive の共有のため Terraform 管理外) |
+| Cloud Run → Slack | Bot User OAuth Token(Secret `slack-bot-token`)。`SLACK_CHANNEL_ID` を設定した環境だけ、Job に渡す |
 | Cloud Run → Secret Manager | 実行用サービスアカウントに、参照する Secret への `secretAccessor` のみ付与 |
 
 サービスアカウントは用途ごとに分ける。
@@ -177,6 +198,7 @@ infra/terraform/
 | `REGION` | `asia-northeast1` など(未設定なら `asia-northeast1`) |
 | `LINE_CHANNEL_ID` | その環境で使う LINE チャネルの ID(Terraform の `line_channel_id`) |
 | `SPREADSHEET_ID` | その環境の工程表のスプレッドシート ID(Terraform の `spreadsheet_id`。dev ではインテグレーションテストも読む) |
+| `SLACK_CHANNEL_ID` | 通知を投稿する Slack のチャンネル ID。任意で、未設定なら Slack へは配信しない(Terraform の `slack_channel_id` → Job の環境変数 `SLACK_CHANNEL_ID`。dev ではインテグレーションテストも読む) |
 | `NOTIFY_LEAD_MINUTES` | 開始の何分前から通知するか(1〜1440)。任意で、未設定なら `10`(Terraform の `notify_lead_minutes` → Job の環境変数 `NOTIFY_LEAD_MINUTES`) |
 | `SCHEDULER_PAUSED` | Scheduler を一時停止するか。未設定なら `true`。最初のデプロイ後に `false` にする |
 | `APP_ENV` | インテグレーションテスト用(dev のみ) |
@@ -189,7 +211,7 @@ infra/terraform/
 - **削除のガード**: `plan` の後、`apply` の前に、`terraform show -json` から、`delete` を含む変更(作り直しの `replace` を含む)の**リソースのアドレスとアクションだけ**を取り出す(`plan` の値は機密を含みうるため、出力しない)。1 件でもあり、入力 `allow_destroy`(既定 `false`)が `false` なら、`apply` を止めてジョブを失敗させ、一覧をステップサマリに出す。`apply: false`(plan のみ)のときは、失敗させず、警告として一覧を出す
 - `allow_destroy` は、`apply-to-dev` / `apply-to-prod` の手動実行の入力で、既定は `false`。`deploy-to-dev` / `deploy-to-prod` は渡さない(常に `false`)ため、削除を含む計画では、デプロイがインフラの段階で止まる。意図した削除は、`apply` を false にして一覧を確かめてから、`apply-to-*` を `allow_destroy` を true にして実行する(`apply-to-prod` は、最新の `main` の SHA(`sha`)も入力する)。削除や作り直しが起きたときの復旧は [../operations/02-recovery.md](../operations/02-recovery.md)
 - Terraform の変数(`project_id` など)は、tfvars をコミットしないため、Environment の variables を `TF_VAR_*` として渡す
-- 変数の形式は、`variables.tf` の `validation` で検査する(`project_id`・`region`・`spreadsheet_id`・`line_channel_id`・`github_repository`・`notify_lead_minutes`。`bootstrap` は `state_bucket_name`・`state_admins` も)。Environment の variables の前後に空白が入ると、`plan` がエラーで失敗し、`apply` まで進まない(`project_id`・`region` は provider の設定に使うため、リソースの計画より前に止まる)。エラーメッセージが、確認する GitHub 変数の名前を示す
+- 変数の形式は、`variables.tf` の `validation` で検査する(`project_id`・`region`・`spreadsheet_id`・`line_channel_id`・`slack_channel_id`・`github_repository`・`notify_lead_minutes`。`bootstrap` は `state_bucket_name`・`state_admins` も)。Environment の variables の前後に空白が入ると、`plan` がエラーで失敗し、`apply` まで進まない(`project_id`・`region` は provider の設定に使うため、リソースの計画より前に止まる)。エラーメッセージが、確認する GitHub 変数の名前を示す
 - `deploy-to-*` の順序は **QA → インフラ → アプリのデプロイ**。Cloud Run Job や Artifact Registry を Terraform が先に作ってから、イメージを更新する
 - 承認を待たないので、`deploy-to-prod` は、`guard` と `qa` が通ると、`infra` と `deploy` が続けて自動で進む。`apply-to-prod` は、`guard` が通ると、`infra` が進む
 - **既知の制約(`plan` を見てから `apply` を止める仕組みはない)**: 承認がないので、`infra` ジョブは、`plan` のあと、そのまま `apply` に進む。`plan` の中身(削除・作り直しの有無)を見て止めるのは削除のガード(上記)だけで、削除・作り直しを含まない作成・更新は止まらない(変数の前後の空白は `check-vars` と `variables.tf` の `validation` が、入力 `sha` の不一致は `guard` が、`apply` の前に止める)。`plan` を読んでから適用するには、運用で、先に `apply-to-prod` を `apply: false`(plan のみ)で実行し、ステップサマリを読む([../operations/03-release.md](../operations/03-release.md))。本番の実行は `plan` をやり直すので、plan のみの実行のあとに、GitHub の変数や prod の実体が変わると、計画も変わりうる

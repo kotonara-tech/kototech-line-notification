@@ -9,10 +9,12 @@
 | `engineering/` | 開発に必要な設計(アーキテクチャ、データ設計、API、運用など)をまとめる |
 | `operations/` | 運用ルール(GitHub の利用フローなど)と、リリース手順、削除・作り直しからの復旧手順、リリースゲート(リリース PR に出す、マイルストーンの Issue の確認) |
 | `infra/` | インフラ構成図(`architecture.png`)と、その生成スクリプト(`generate_architecture.py`)・アイコン |
+| `catalog/` | 配信するメッセージの正本(通知の種類ごと・配信先ごとの文面のテンプレートと、送る内容の例) |
 | `mocks/` | Flex Message の見た目や、実際に届く表示イメージを全シナリオ分まとめた HTML モック |
 
 ## ルール
 
 - 設計は Markdown で `engineering/` に置く
 - 新しい Flex Message やシナリオを追加したら `mocks/` に HTML モックも追加する
+- 文面を変えたら `catalog/` と Go のテンプレートを、同じ変更で直す(食い違うと `make test` が失敗する)
 - 設計とモックは実装と食い違わないよう、変更時に同時に更新する

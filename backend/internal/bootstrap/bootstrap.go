@@ -14,6 +14,7 @@ import (
 	"github.com/kotonara-tech/kototech-line-notification/backend/internal/infrastructure/clock"
 	"github.com/kotonara-tech/kototech-line-notification/backend/internal/infrastructure/line"
 	"github.com/kotonara-tech/kototech-line-notification/backend/internal/infrastructure/sheets"
+	"github.com/kotonara-tech/kototech-line-notification/backend/internal/infrastructure/slack"
 	"github.com/kotonara-tech/kototech-line-notification/backend/internal/interfaces/job"
 )
 
@@ -48,28 +49,52 @@ func newScan(ctx context.Context, cfg config.Config, logger *slog.Logger) (Runne
 	if err != nil {
 		return nil, err
 	}
+	targets := newTargets(cfg, logger)
+	destinations := make([]program.Destination, 0, len(targets))
+	for _, t := range targets {
+		destinations = append(destinations, t.Destination)
+	}
 	repo, err := sheets.New(ctx, sheets.Config{
 		SpreadsheetID: cfg.SpreadsheetID,
 		SheetName:     cfg.SheetName,
 		Location:      loc,
 		Logger:        logger,
+		Destinations:  destinations,
 	})
 	if err != nil {
 		return nil, err
 	}
-	notifier := line.NewNotifier(line.Config{
-		Credentials: line.Credentials{
-			ChannelID:     cfg.LineChannelID,
-			ChannelSecret: cfg.LineChannelSecret.Reveal(),
-		},
-		Logger: logger,
-	})
 
 	return job.Scan{UseCase: &scan.UseCase{
 		Programs: repo,
-		Notifier: notifier,
+		Targets:  targets,
 		Clock:    clock.New(loc),
 		Lead:     lead,
 		Logger:   logger,
 	}}, nil
+}
+
+// newTargets は、設定から配信先を組み立てる。LINE は常に、Slack は設定があるときだけ使う。
+// 配信先を足すときは、ここに足す(ほかに、program.Destination と、sheets の通知済みの列)。
+func newTargets(cfg config.Config, logger *slog.Logger) []scan.Target {
+	targets := []scan.Target{{
+		Destination: program.DestinationLINE,
+		Notifier: line.NewNotifier(line.Config{
+			Credentials: line.Credentials{
+				ChannelID:     cfg.LineChannelID,
+				ChannelSecret: cfg.LineChannelSecret.Reveal(),
+			},
+			Logger: logger,
+		}),
+	}}
+	if cfg.SlackEnabled() {
+		targets = append(targets, scan.Target{
+			Destination: program.DestinationSlack,
+			Notifier: slack.NewNotifier(slack.Config{
+				BotToken:  cfg.SlackBotToken.Reveal(),
+				ChannelID: cfg.SlackChannelID,
+			}),
+		})
+	}
+	return targets
 }

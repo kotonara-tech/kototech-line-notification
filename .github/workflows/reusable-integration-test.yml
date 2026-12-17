@@ -64,4 +64,6 @@ jobs:
         env:
           APP_ENV: ${{ vars.APP_ENV }}
           SPREADSHEET_ID: ${{ vars.SPREADSHEET_ID }}
+          # 設定があれば、工程表に Slack の通知済みの列があることも確かめる(Slack へは送らない)
+          SLACK_CHANNEL_ID: ${{ vars.SLACK_CHANNEL_ID }}
           IMPERSONATE_SERVICE_ACCOUNT: ${{ vars.RUNTIME_SERVICE_ACCOUNT }}

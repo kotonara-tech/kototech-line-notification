@@ -3,6 +3,7 @@ package scan_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -13,6 +14,11 @@ import (
 
 var jst = time.FixedZone("JST", 9*60*60)
 
+const (
+	line  = program.DestinationLINE
+	slack = program.DestinationSlack
+)
+
 type fakeClock struct{ now time.Time }
 
 func (c fakeClock) Now() time.Time { return c.now }
@@ -22,17 +28,19 @@ type fakeRepo struct {
 	listErr  error
 	saveErr  map[program.ID]error
 	saved    []program.ID
+	savedTo  []program.Destination
 }
 
 func (r *fakeRepo) ListAll(context.Context) ([]*program.Program, error) {
 	return r.programs, r.listErr
 }
 
-func (r *fakeRepo) Save(_ context.Context, p *program.Program) error {
+func (r *fakeRepo) Save(_ context.Context, p *program.Program, d program.Destination) error {
 	if err := r.saveErr[p.ID()]; err != nil {
 		return err
 	}
 	r.saved = append(r.saved, p.ID())
+	r.savedTo = append(r.savedTo, d)
 	return nil
 }
 
@@ -66,7 +74,7 @@ func prog(t *testing.T, name string, startOffset time.Duration, mutate func(*pro
 
 func newUseCase(repo *fakeRepo, n *fakeNotifier) *scan.UseCase {
 	lead, _ := program.NewLeadTime(10)
-	return &scan.UseCase{Programs: repo, Notifier: n, Clock: fakeClock{now}, Lead: lead}
+	return &scan.UseCase{Programs: repo, Targets: []scan.Target{{Destination: line, Notifier: n}}, Clock: fakeClock{now}, Lead: lead}
 }
 
 func TestExecute_NotifiesDueProgramsAndSaves(t *testing.T) {
@@ -74,7 +82,7 @@ func TestExecute_NotifiesDueProgramsAndSaves(t *testing.T) {
 	later := prog(t, "まだ先", 30*time.Minute, nil)
 	started := prog(t, "開始済み", -time.Minute, nil)
 	done := time.Now()
-	notified := prog(t, "通知済み", 5*time.Minute, func(p *program.Params) { p.NotifiedAt = &done })
+	notified := prog(t, "通知済み", 5*time.Minute, func(p *program.Params) { p.NotifiedAt = map[program.Destination]time.Time{line: done} })
 	disabled := prog(t, "通知なし", 5*time.Minute, func(p *program.Params) { p.NotifyEnabled = false })
 
 	repo := &fakeRepo{programs: []*program.Program{later, started, notified, disabled, due}}
@@ -89,8 +97,8 @@ func TestExecute_NotifiesDueProgramsAndSaves(t *testing.T) {
 	if len(repo.saved) != 1 || repo.saved[0] != due.ID() {
 		t.Errorf("保存されたのは「対象」だけのはず: %v", repo.saved)
 	}
-	if !due.IsNotified() || !due.NotifiedAt().Equal(now) {
-		t.Errorf("通知済みの時刻が記録されていない: %v", due.NotifiedAt())
+	if at, ok := due.NotifiedAt(line); !ok || !at.Equal(now) {
+		t.Errorf("通知済みの時刻が記録されていない: %v, %v", at, ok)
 	}
 }
 
@@ -125,7 +133,7 @@ func TestExecute_OneFailureDoesNotStopOthers(t *testing.T) {
 	if len(n.sent) != 1 || n.sent[0].Program.Name() != "成功する" {
 		t.Errorf("成功する方は通知されるはず: %+v", n.sent)
 	}
-	if bad.IsNotified() {
+	if bad.IsNotified(line) {
 		t.Error("送信に失敗したものは通知済みにしない(次回に再試行する)")
 	}
 }
@@ -161,5 +169,63 @@ func TestExecute_StopsOnCancelledContext(t *testing.T) {
 	}
 	if len(n.sent) != 0 {
 		t.Error("キャンセル後は送信しない")
+	}
+}
+
+func withSlack(uc *scan.UseCase, n *fakeNotifier) *scan.UseCase {
+	uc.Targets = append(uc.Targets, scan.Target{Destination: slack, Notifier: n})
+	return uc
+}
+
+func TestExecute_SendsToAllTargets(t *testing.T) {
+	p := prog(t, "対象", 5*time.Minute, nil)
+	repo := &fakeRepo{programs: []*program.Program{p}}
+	toLINE, toSlack := &fakeNotifier{}, &fakeNotifier{}
+
+	if err := withSlack(newUseCase(repo, toLINE), toSlack).Execute(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(toLINE.sent) != 1 || len(toSlack.sent) != 1 {
+		t.Errorf("両方に 1 回ずつ送るはず: LINE %d, Slack %d", len(toLINE.sent), len(toSlack.sent))
+	}
+	if !slices.Equal(repo.savedTo, []program.Destination{line, slack}) {
+		t.Errorf("配信先ごとに保存するはず: %v", repo.savedTo)
+	}
+}
+
+// 片方が失敗しても、もう片方には届く。次の実行では、失敗した配信先だけに送り直す。
+func TestExecute_OneTargetFailureIsRetriedAlone(t *testing.T) {
+	for _, failing := range []program.Destination{line, slack} {
+		t.Run(string(failing), func(t *testing.T) {
+			p := prog(t, "対象", 5*time.Minute, nil)
+			repo := &fakeRepo{programs: []*program.Program{p}}
+			sendErr := errors.New("送信先が 500 を返した")
+			notifiers := map[program.Destination]*fakeNotifier{line: {}, slack: {}}
+			notifiers[failing].fail = map[string]error{"対象": sendErr}
+			uc := withSlack(newUseCase(repo, notifiers[line]), notifiers[slack])
+
+			if err := uc.Execute(t.Context()); !errors.Is(err, sendErr) {
+				t.Fatalf("送信の失敗が返るはず: %v", err)
+			}
+			for d, n := range notifiers {
+				want := 1
+				if d == failing {
+					want = 0
+				}
+				if len(n.sent) != want || p.IsNotified(d) != (want == 1) {
+					t.Errorf("1 回目: %s は %d 回のはず: %d 回, 通知済み %v", d, want, len(n.sent), p.IsNotified(d))
+				}
+			}
+
+			notifiers[failing].fail = nil
+			if err := uc.Execute(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			for d, n := range notifiers {
+				if len(n.sent) != 1 {
+					t.Errorf("2 回目のあと: %s は合計 1 回のはず: %d 回", d, len(n.sent))
+				}
+			}
+		})
 	}
 }

@@ -1,0 +1,59 @@
+[
+  {
+    "name": "すべての項目あり",
+    "program": {
+      "eventName": "ことならテック Meetup",
+      "name": "基調講演",
+      "location": "メインホール",
+      "startAt": "2026-11-03T15:30:00+09:00"
+    },
+    "messages": {
+      "line": {
+        "type": "text",
+        "text": "【ことならテック Meetup】\nまもなく開始します\n基調講演\n開始時刻: 15:30\n場所: メインホール"
+      },
+      "slack": {
+        "text": "【ことならテック Meetup】\nまもなく開始します\n基調講演\n開始時刻: 15:30\n場所: メインホール",
+        "mrkdwn": false
+      }
+    }
+  },
+  {
+    "name": "イベント名と場所なし",
+    "program": {
+      "eventName": "",
+      "name": "休憩明けセッション",
+      "location": "",
+      "startAt": "2026-11-03T15:30:00+09:00"
+    },
+    "messages": {
+      "line": {
+        "type": "text",
+        "text": "まもなく開始します\n休憩明けセッション\n開始時刻: 15:30"
+      },
+      "slack": {
+        "text": "まもなく開始します\n休憩明けセッション\n開始時刻: 15:30",
+        "mrkdwn": false
+      }
+    }
+  },
+  {
+    "name": "記号を含む値",
+    "program": {
+      "eventName": "",
+      "name": "Q&A <!channel>",
+      "location": "",
+      "startAt": "2026-11-03T15:30:00+09:00"
+    },
+    "messages": {
+      "line": {
+        "type": "text",
+        "text": "まもなく開始します\nQ&A <!channel>\n開始時刻: 15:30"
+      },
+      "slack": {
+        "text": "まもなく開始します\nQ&amp;A &lt;!channel&gt;\n開始時刻: 15:30",
+        "mrkdwn": false
+      }
+    }
+  }
+]

@@ -97,6 +97,8 @@ func TestLoad_Invalid(t *testing.T) {
 		{"リードタイムが数値でない", func(e map[string]string) { e["NOTIFY_LEAD_MINUTES"] = "abc" }, "NOTIFY_LEAD_MINUTES"},
 		{"リードタイムが 0", func(e map[string]string) { e["NOTIFY_LEAD_MINUTES"] = "0" }, "NOTIFY_LEAD_MINUTES"},
 		{"リードタイムが大きすぎる", func(e map[string]string) { e["NOTIFY_LEAD_MINUTES"] = "100000" }, "NOTIFY_LEAD_MINUTES"},
+		{"Slack のトークンだけがない", func(e map[string]string) { e["SLACK_CHANNEL_ID"] = "C0123456789" }, "SLACK_BOT_TOKEN が未設定"},
+		{"Slack のチャンネルだけがない", func(e map[string]string) { e["SLACK_BOT_TOKEN"] = "dummy" }, "SLACK_CHANNEL_ID が未設定"},
 		{"チャネル ID が空白のみ", func(e map[string]string) { e["LINE_CHANNEL_ID"] = "   " }, "LINE_CHANNEL_ID が未設定"},
 	}
 	for _, tt := range tests {
@@ -140,5 +142,26 @@ func TestSecret_NeverLeaks(t *testing.T) {
 		if strings.Contains(out, "super-secret") {
 			t.Errorf("%s にシークレットが含まれている: %s", name, out)
 		}
+	}
+}
+
+func TestLoad_SlackIsOptional(t *testing.T) {
+	env := validScan()
+	cfg, err := config.Load(lookup(env))
+	if err != nil || cfg.SlackEnabled() {
+		t.Errorf("Slack の設定がなければ、LINE だけで動くはず: %v, %v", cfg.SlackEnabled(), err)
+	}
+
+	env["SLACK_CHANNEL_ID"] = " C0123456789 "
+	env["SLACK_BOT_TOKEN"] = "slack-secret"
+	cfg, err = config.Load(lookup(env))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.SlackEnabled() || cfg.SlackChannelID != "C0123456789" || cfg.SlackBotToken.Reveal() != "slack-secret" {
+		t.Errorf("Slack の設定を読めていない: %q", cfg.SlackChannelID)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", cfg), "slack-secret") {
+		t.Error("トークンが出力に含まれている")
 	}
 }
