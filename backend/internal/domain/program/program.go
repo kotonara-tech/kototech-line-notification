@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 )
@@ -47,6 +48,16 @@ const (
 	DestinationSlack Destination = "slack"
 )
 
+// ParseDestination は、名前から配信先を求める。前後の空白と、大文字・小文字の違いは無視する。
+func ParseDestination(name string) (Destination, error) {
+	switch d := Destination(strings.ToLower(strings.TrimSpace(name))); d {
+	case DestinationLINE, DestinationSlack:
+		return d, nil
+	default:
+		return "", fmt.Errorf("知らない配信先: %q(%s / %s のいずれか)", name, DestinationLINE, DestinationSlack)
+	}
+}
+
 // LeadTime は、開始の何分前から通知するか。
 type LeadTime time.Duration
 
@@ -69,6 +80,8 @@ type Params struct {
 	Location      string
 	StartAt       time.Time
 	NotifyEnabled bool
+	// Destinations は、このプログラムを通知する配信先。空なら、どこにも通知しない。
+	Destinations []Destination
 	// NotifiedAt は、配信先ごとの通知した日時。キーがなければ未通知。
 	NotifiedAt map[Destination]time.Time
 }
@@ -81,6 +94,7 @@ type Program struct {
 	location      string
 	startAt       time.Time
 	notifyEnabled bool
+	destinations  []Destination
 	notifiedAt    map[Destination]time.Time
 }
 
@@ -106,6 +120,7 @@ func New(p Params) (*Program, error) {
 		location:      strings.TrimSpace(p.Location),
 		startAt:       p.StartAt,
 		notifyEnabled: p.NotifyEnabled,
+		destinations:  slices.Clone(p.Destinations),
 		notifiedAt:    notifiedAt,
 	}, nil
 }
@@ -125,6 +140,9 @@ func (p *Program) Location() string { return p.location }
 // StartAt を返す。
 func (p *Program) StartAt() time.Time { return p.startAt }
 
+// SendsTo は、配信先 d が、このプログラムの配信先に含まれるかを返す。
+func (p *Program) SendsTo(d Destination) bool { return slices.Contains(p.destinations, d) }
+
 // NotifiedAt は、配信先 d へ通知した日時を返す。未通知なら ok が false。
 func (p *Program) NotifiedAt(d Destination) (at time.Time, ok bool) {
 	at, ok = p.notifiedAt[d]
@@ -138,11 +156,11 @@ func (p *Program) IsNotified(d Destination) bool {
 }
 
 // IsDueForNotice は、配信先 d へ、いま通知すべきかを返す。
-// 通知が有効で、d へ未通知で、開始まで lead 以内(ちょうど lead も含む)かつ開始前のとき true。
+// 通知が有効で、d がこのプログラムの配信先に含まれ、d へ未通知で、開始まで lead 以内(ちょうど lead も含む)かつ開始前のとき true。
 // 開始済みのプログラムは、遅れて気づいても通知しない。
 // 時刻は引数で受け取る(テストで固定できるようにするため)。
 func (p *Program) IsDueForNotice(d Destination, now time.Time, lead LeadTime) bool {
-	if !p.notifyEnabled || p.IsNotified(d) {
+	if !p.notifyEnabled || !p.SendsTo(d) || p.IsNotified(d) {
 		return false
 	}
 	untilStart := p.startAt.Sub(now)

@@ -17,7 +17,7 @@ const (
 
 func newProgram(t *testing.T, startAt time.Time, mutate func(*program.Params)) *program.Program {
 	t.Helper()
-	p := program.Params{Name: "基調講演", StartAt: startAt, NotifyEnabled: true}
+	p := program.Params{Name: "基調講演", StartAt: startAt, NotifyEnabled: true, Destinations: []program.Destination{line, slack}}
 	if mutate != nil {
 		mutate(&p)
 	}
@@ -156,5 +156,32 @@ func TestNotifiedIsTrackedPerDestination(t *testing.T) {
 	}
 	if err := p.MarkNotified(slack, now); err != nil {
 		t.Errorf("別の配信先は、通知済みにできるはず: %v", err)
+	}
+}
+
+func TestIsDueForNotice_OnlyToItsDestinations(t *testing.T) {
+	start := time.Date(2026, 11, 3, 15, 0, 0, 0, jst)
+	now := start.Add(-5 * time.Minute)
+	lead, _ := program.NewLeadTime(10)
+	tests := []struct {
+		name                string
+		to                  []program.Destination
+		wantLINE, wantSlack bool
+	}{
+		{"両方", []program.Destination{line, slack}, true, true},
+		{"LINE だけ", []program.Destination{line}, true, false},
+		{"Slack だけ", []program.Destination{slack}, false, true},
+		{"なし", nil, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newProgram(t, start, func(p *program.Params) { p.Destinations = tt.to })
+			if got := p.IsDueForNotice(line, now, lead); got != tt.wantLINE {
+				t.Errorf("LINE = %v, want %v", got, tt.wantLINE)
+			}
+			if got := p.IsDueForNotice(slack, now, lead); got != tt.wantSlack {
+				t.Errorf("Slack = %v, want %v", got, tt.wantSlack)
+			}
+		})
 	}
 }

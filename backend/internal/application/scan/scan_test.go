@@ -61,7 +61,7 @@ var now = time.Date(2026, 11, 3, 15, 0, 0, 0, jst)
 
 func prog(t *testing.T, name string, startOffset time.Duration, mutate func(*program.Params)) *program.Program {
 	t.Helper()
-	p := program.Params{Name: name, StartAt: now.Add(startOffset), NotifyEnabled: true}
+	p := program.Params{Name: name, StartAt: now.Add(startOffset), NotifyEnabled: true, Destinations: []program.Destination{line, slack}}
 	if mutate != nil {
 		mutate(&p)
 	}
@@ -227,5 +227,33 @@ func TestExecute_OneTargetFailureIsRetriedAlone(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestExecute_SendsOnlyToDestinationsOfEachProgram(t *testing.T) {
+	to := func(ds ...program.Destination) func(*program.Params) {
+		return func(p *program.Params) { p.Destinations = ds }
+	}
+	repo := &fakeRepo{programs: []*program.Program{
+		prog(t, "両方", 2*time.Minute, to(line, slack)),
+		prog(t, "LINE だけ", 3*time.Minute, to(line)),
+		prog(t, "Slack だけ", 4*time.Minute, to(slack)),
+		prog(t, "なし", 5*time.Minute, to()),
+	}}
+	toLINE, toSlack := &fakeNotifier{}, &fakeNotifier{}
+	if err := withSlack(newUseCase(repo, toLINE), toSlack).Execute(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	names := func(n *fakeNotifier) (out []string) {
+		for _, m := range n.sent {
+			out = append(out, m.Program.Name())
+		}
+		return out
+	}
+	if got := names(toLINE); !slices.Equal(got, []string{"両方", "LINE だけ"}) {
+		t.Errorf("LINE = %v", got)
+	}
+	if got := names(toSlack); !slices.Equal(got, []string{"両方", "Slack だけ"}) {
+		t.Errorf("Slack = %v", got)
 	}
 }
