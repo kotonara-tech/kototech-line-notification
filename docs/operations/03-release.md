@@ -6,7 +6,9 @@
 
 **Environment `prod` の承認は待たない**(D36)。起動した実行は、止めない限り、そのまま prod へ反映される。そのため、計画の確認は、起動の**前**に済ませる(`apply-to-prod` を plan のみで先に実行する)。起動したあとに止められるのは、`apply` が始まる前まで(「起動した実行を止める」)。
 
-**検証の状態**: この手順書は、workflow・設定・`gh` の読み取りで確かめて書いた。リリースを通して実行しての確認は、未実施。手動起動と SHA の入力(`guard`)も、実際の実行では未確認(判定のシェルは、ローカルで確かめた)。plan のみの実行(`apply-to-prod` の `-f apply=false`)と、実行のキャンセルで止める手順も、実際の実行では未確認(特に、`plan` の途中でキャンセルしたときに、state のロックが残らないか)。確かめる項目は「最初の起動で確かめること」にある。`main` 宛ての PR の `release-source` とリリースゲートのコメントも、実際の PR では未確認。最初のリリースで確かめ、食い違いを直す。
+**検証の状態**: v1.0.1 のリリース(2026-12-09)で、正しい SHA での `guard` の成功、`apply-to-prod` の plan のみの実行(ジョブ名 `terraform (plan)`)、`deploy-to-prod` の全ジョブの成功を、実行の結果で確かめた。**未確認**なのは、`guard` が誤った SHA や ref を止めること(判定のシェルは、ローカルで確かめた)、実行のキャンセルで止める手順(特に、`plan` の途中でキャンセルしたときに、state のロックが残らないか)、「配信の確認(dev)」を手順どおりに通すこと。確かめる項目は「最初の起動で確かめること」にある。
+
+Claude Code で進めるときは、スキル `qa-release-professional`(`.claude/skills/qa-release-professional/SKILL.md`)を使う。この手順書の順番どおりに進め、配信の確認・`main` へのマージ・`deploy-to-prod` の起動の前で、人の返事を待つ(D46)。
 
 ## 前提
 
@@ -26,10 +28,11 @@
 
 リリース PR を作る前に、次を確かめる。
 
-1. dev で動作を確認済みで、`deploy-to-dev` が成功していること。失敗しているときは、リリースしない
+1. `deploy-to-dev` が成功していて、「配信の確認(dev)」を人が済ませていること。どちらかが欠けているときは、リリースしない
 
    ```
-   gh run list --workflow deploy-to-dev.yml --branch develop --limit 3
+   git fetch origin
+   gh run list --workflow deploy-to-dev.yml --commit "$(git rev-parse origin/develop)"
    ```
 
 2. リリースに含まれる変更が、意図したものと合っていること。`develop` のコミットは、スカッシュした PR 1 件ずつ
@@ -72,8 +75,58 @@
    ```
 
    - 変数の値の前後に、空白がないこと(v1.0.0 では `GCP_PROJECT_ID` の先頭の空白で、prod のリソースが作り直された)。デプロイの最初に `.github/actions/check-vars` も検査して失敗させるが、手元で先に見る
+   - `SPREADSHEET_ID` が、dev と**違う**値であること。同じだと、dev のテスト用の行が、本番の友だちに届く
+   - `SLACK_CHANNEL_ID` があるときは、prod の Secret `slack-bot-token` に、有効な version があること(`gcloud secrets versions list slack-bot-token --project=<PROJECT_ID>`。値は読まない)。なければ、変数を消してからリリースし、そのあとで [02-infra.md](../engineering/02-infra.md) の「Slack の有効化」を行う。トークンがないまま起動すると、`infra` が失敗する
    - `SCHEDULER_PAUSED` が、意図した値であること。`terraform apply` が、この値(未設定は `true`)を Scheduler の一時停止の状態に設定する。リリースの手順に、Scheduler の再開は含まれない([../engineering/02-infra.md](../engineering/02-infra.md) の「Cloud Scheduler」)
    - `protection_rules` が空であること(承認を待たない設定。D36)。承認者(`required_reviewers`)が入っていると、`infra` と `deploy` が承認待ちで止まる。承認を再開したのでなければ、設定が変わっているので、オーナーに確かめる
+
+## 配信の確認(dev)
+
+実際に届いたか、見た目が正しいかは、機械では確かめられないため、リリースの前に、**人が画面で確かめる**。
+
+前提: `deploy-to-dev` が成功している。dev と prod の `SPREADSHEET_ID` が違う(同じだと、ここで入れる行が、本番の友だちに届きうる)。LINE は、**dev の友だち全員に届く**。
+
+1. dev の工程表に、次の 3 行を足す。`通知する` は `TRUE`、通知済みの列は空にする
+
+   | 日付 | 開始時刻 | プログラム名 | 場所 | イベント名 | 配信先 |
+   | --- | --- | --- | --- | --- | --- |
+   | 今日 | 入力し終える時刻の 7〜10 分後 | `配信確認(両方)` | `テスト会場` | `リリース前の確認` | `["line","slack"]` |
+   | 同上 | 同上 | `配信確認(LINE だけ)` | 空 | `リリース前の確認` | `["line"]` |
+   | 同上 | 同上 | `配信確認(Slack だけ)` | 空 | 空 | `["slack"]` |
+
+   - 日付を下へコピーすると、1 日ずつ進むことがある。3 行とも今日になっているかを見る
+   - 開始時刻が近すぎると、次のスキャン(5 分ごと)の前に始まってしまい、届かない。`NOTIFY_LEAD_MINUTES`(既定 10 分)より先だと、届くのが遅れる
+   - Slack を設定していない環境では、3 行目を省く
+2. スキャンを待つ。dev の Scheduler が動いていれば(`SCHEDULER_PAUSED` が `false`)、5 分以内に動く。止まっているときは、変数を変えずに、Job を 1 回だけ手動で実行する
+
+   ```
+   gcloud run jobs execute <JOB_NAME> --project=<dev の PROJECT_ID> --region=<REGION> --wait
+   ```
+
+   そのあと、スキャンのログを読む。`通知した` が 4 件(LINE 2 件、Slack 2 件)で、`failed` が 0 であること
+
+   ```
+   gcloud logging read 'resource.type="cloud_run_job" AND jsonPayload.message:*' --project=<dev の PROJECT_ID> --freshness=30m --limit=20 --format='value(timestamp,severity,jsonPayload.message,jsonPayload.destination,jsonPayload.program,jsonPayload.notified,jsonPayload.failed,jsonPayload.error)'
+   ```
+
+3. LINE と Slack の画面を見て、次を確かめる
+   - LINE に 2 件(両方・LINE だけ)、Slack に 2 件(両方・Slack だけ)届いた
+   - もう 5 分待っても(Scheduler が止まっているときは、開始時刻の前に、手動でもう 1 回実行しても)、同じ通知が**もう一度届かない**
+   - 文面が [catalog](../catalog/README.md) のとおりで、開始時刻が合っている。空にした場所・イベント名の行が、余分に出ていない
+4. 工程表で、送った配信先の通知済みの列にだけ、日時が入っていることを見る
+5. 足した 3 行を消す
+
+### 届かないとき
+
+| ログ | 原因と対処 |
+| --- | --- |
+| `スキャン完了` の `notified` が 0、`failed` も 0 | 対象の行がない。日付が今日か、開始時刻が過ぎていないか、`通知する` が `TRUE` か、通知済みの列が空かを見る |
+| `工程表の行を読めないため飛ばした` | 行番号とエラーを読んで直す。`配信先` の空欄・書き間違いなど([04-timetable-sheet.md](../engineering/04-timetable-sheet.md) の「配信先の書き方」) |
+| `channel_not_found` / `not_in_channel` | Slack の Bot を、送信先のチャンネルに招待する。招待済みなら、チャンネル ID とトークンが、同じアプリ・ワークスペースのものかを見る |
+| `設定されていない配信先が指定されている` | その環境に `SLACK_CHANNEL_ID` がない |
+| `スキャン完了` が、5 分たっても出ない | Scheduler が止まっているか、Job が失敗している(`gcloud scheduler jobs list`、`gcloud run jobs executions list`) |
+
+失敗した配信先には、開始時刻の前なら、次のスキャンで自動的に送り直す。過ぎたら、開始時刻を 7〜10 分後に直す。
 
 ## 手順(リリース)
 
