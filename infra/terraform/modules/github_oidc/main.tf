@@ -56,17 +56,3 @@ resource "google_project_iam_member" "deployer" {
   role    = each.value
   member  = "serviceAccount:${google_service_account.deployer.email}"
 }
-
-# デプロイ用サービスアカウントは、上のロールを、自身の apply で自身に付与する。
-# 付与の API が完了しても、権限が効くまでに遅延がある。付与した権限で作るリソース(ヒーロー画像のバケットなど)が
-# 同じ apply で 403 にならないよう、ロールの集合が変わったときだけ待つ。
-# 権限を使う側は、depends_on で、このモジュールを待つ(docs/engineering/02-infra.md)
-resource "time_sleep" "iam_propagation" {
-  create_duration = "60s"
-
-  triggers = {
-    roles = join(",", sort(tolist(local.project_roles)))
-  }
-
-  depends_on = [google_project_iam_member.deployer]
-}
