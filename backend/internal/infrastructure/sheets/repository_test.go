@@ -636,3 +636,19 @@ func TestDestinationColumn(t *testing.T) {
 		}
 	})
 }
+
+func TestHeroImageColumn(t *testing.T) {
+	d, c := serialDate(2026, 11, 3), serialClock(10, 0)
+	gw := &fakeGateway{values: [][]any{
+		{"日付", "開始時刻", "プログラム名", "通知済み", "ヒーロー画像"},
+		{d, c, "A", "", " https://example.com/a.png "},
+		{d, c, "B", ""},
+	}}
+	programs, err := newRepository(gw, jst, nil, line).ListAll(t.Context())
+	if err != nil || len(programs) != 2 {
+		t.Fatalf("%v, %d", err, len(programs))
+	}
+	if programs[0].HeroImage() != "https://example.com/a.png" || programs[1].HeroImage() != "" {
+		t.Errorf("画像 = %q, %q", programs[0].HeroImage(), programs[1].HeroImage())
+	}
+}

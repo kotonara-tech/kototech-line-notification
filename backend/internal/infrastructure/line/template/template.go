@@ -71,6 +71,31 @@ func newTemplate(name, text string) *texttemplate.Template {
 	return texttemplate.Must(texttemplate.New(name).Funcs(funcs).Option("missingkey=error").Parse(text))
 }
 
+// maxAltText は、Flex Message の代替テキストの上限(1500 文字)。
+const maxAltText = 1500
+
+// renderJSON は、メッセージ全体を書いたテンプレートに値を当てはめ、JSON として読めることを確かめる。
+func renderJSON(t *texttemplate.Template, data any) (Message, error) {
+	out, err := execute(t, data)
+	if err != nil {
+		return Message{}, err
+	}
+	var m Message
+	if err := json.Unmarshal([]byte(out), &m); err != nil {
+		return Message{}, fmt.Errorf("テンプレート %q の出力が JSON として読めない: %w", t.Name(), err)
+	}
+	return m, nil
+}
+
+// truncate は、文字数(rune)で切り詰める。
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
+}
+
 // execute は、テンプレートに値を当てはめる。
 func execute(t *texttemplate.Template, data any) (string, error) {
 	var buf bytes.Buffer

@@ -80,6 +80,9 @@ type Params struct {
 	Location      string
 	StartAt       time.Time
 	NotifyEnabled bool
+	// HeroImage は、工程表に書かれた、通知に載せる画像の URL。空なら、既定の画像を使う。
+	// 利用者に送ってよいかは、ドメインでは判断しない(取り込んだ画像だけを送る)。
+	HeroImage string
 	// Destinations は、このプログラムを通知する配信先。空なら、どこにも通知しない。
 	Destinations []Destination
 	// NotifiedAt は、配信先ごとの通知した日時。キーがなければ未通知。
@@ -95,6 +98,7 @@ type Program struct {
 	startAt       time.Time
 	notifyEnabled bool
 	destinations  []Destination
+	heroImage     string
 	notifiedAt    map[Destination]time.Time
 }
 
@@ -121,6 +125,7 @@ func New(p Params) (*Program, error) {
 		startAt:       p.StartAt,
 		notifyEnabled: p.NotifyEnabled,
 		destinations:  slices.Clone(p.Destinations),
+		heroImage:     strings.TrimSpace(p.HeroImage),
 		notifiedAt:    notifiedAt,
 	}, nil
 }
@@ -136,6 +141,9 @@ func (p *Program) Name() string { return p.name }
 
 // Location を返す。未設定なら空。
 func (p *Program) Location() string { return p.location }
+
+// HeroImage は、工程表に書かれた画像の URL を返す。未設定なら空。
+func (p *Program) HeroImage() string { return p.heroImage }
 
 // StartAt を返す。
 func (p *Program) StartAt() time.Time { return p.startAt }

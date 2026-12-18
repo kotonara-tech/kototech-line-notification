@@ -38,6 +38,7 @@ Cloud Run は **Job** として使う。HTTP エンドポイントを持たず�
 | Sheets API | 工程表の読み書き |
 | LINE Messaging API | メッセージ送信 |
 | Slack Web API | メッセージ送信(任意。1 つのチャンネルへ投稿) |
+| Cloud Storage | 取り込んだヒーロー画像を置く(公開。[05-message-design.md](05-message-design.md)) |
 
 ```mermaid
 flowchart LR
@@ -46,6 +47,7 @@ flowchart LR
     Run -->|工程表の読み書き| Sheet[(スプレッドシート)]
     Run -->|Messaging API| LINE[LINE]
     Run -->|chat.postMessage| Slack[Slack<br/>任意]
+    Run -->|ヒーロー画像の取り込み| GCS[(Cloud Storage<br/>公開バケット)]
 ```
 
 ![architecture](../infra/architecture.png)
@@ -87,6 +89,7 @@ flowchart LR
 - [02-infra.md](02-infra.md) インフラ(Terraform・環境・認証・CD)
 - [03-backend.md](03-backend.md) バックエンド(Go)の設計
 - [04-timetable-sheet.md](04-timetable-sheet.md) 工程表(スプレッドシート)の形式
+- [05-message-design.md](05-message-design.md) 通知の見た目とヒーロー画像
 
 ## スコープ外(現時点)
 

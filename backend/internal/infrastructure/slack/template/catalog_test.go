@@ -10,6 +10,6 @@ import (
 // テンプレートと、出力するメッセージが、docs/catalog と一致する。
 func TestMatchesCatalog(t *testing.T) {
 	catalogtest.Run(t, "slack",
-		map[notice.Kind]string{notice.KindStartingSoon: startingSoonText},
+		map[notice.Kind]string{notice.KindStartingSoon: startingSoonBlocks},
 		func(n notice.Notice) (any, error) { return Render(n) })
 }

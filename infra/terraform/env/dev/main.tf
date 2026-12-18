@@ -3,6 +3,15 @@ locals {
 
   # チャンネル ID があるときだけ、Slack の設定とトークンを Job に渡す
   slack_enabled = var.slack_channel_id != ""
+
+  # ヒーロー画像のバケット。プロジェクト ID を含めて、全世界で一意にする
+  hero_image_bucket = "${var.project_id}-hero-images"
+
+  # 既定の画像とリンクは、空ならアプリの既定値を使う(Job に渡さない)
+  link_env = { for k, v in {
+    FALLBACK_HERO_IMAGE_URL = var.fallback_hero_image_url
+    DETAIL_URL              = var.detail_url
+  } : k => v if v != "" }
 }
 
 module "apis" {
@@ -65,13 +74,25 @@ module "cloud_run_job_scan" {
     SPREADSHEET_ID      = var.spreadsheet_id
     LINE_CHANNEL_ID     = var.line_channel_id
     NOTIFY_LEAD_MINUTES = tostring(var.notify_lead_minutes)
-  }, local.slack_enabled ? { SLACK_CHANNEL_ID = var.slack_channel_id } : {})
+    HERO_IMAGE_BUCKET   = local.hero_image_bucket
+  }, local.link_env, local.slack_enabled ? { SLACK_CHANNEL_ID = var.slack_channel_id } : {})
 
   # アクセストークンは保管しない。アプリが LINE_CHANNEL_ID と LINE_CHANNEL_SECRET から、
   # 実行のたびにステートレスなチャネルアクセストークンを発行する
   secret_env_vars = merge({
     LINE_CHANNEL_SECRET = module.secret_manager.secret_ids["line-channel-secret"]
   }, local.slack_enabled ? { SLACK_BOT_TOKEN = module.secret_manager.secret_ids["slack-bot-token"] } : {})
+
+  depends_on = [module.apis]
+}
+
+module "hero_image_bucket" {
+  source = "../../modules/hero_image_bucket"
+
+  project_id             = var.project_id
+  region                 = var.region
+  name                   = local.hero_image_bucket
+  writer_service_account = module.cloud_run_job_scan.runtime_service_account
 
   depends_on = [module.apis]
 }

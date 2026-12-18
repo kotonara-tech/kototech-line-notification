@@ -1,6 +1,7 @@
 package template
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -26,46 +27,67 @@ func newProgram(t *testing.T, p program.Params) *program.Program {
 func TestRender_StartingSoon(t *testing.T) {
 	start := time.Date(2026, 11, 3, 15, 30, 0, 0, jst)
 	tests := []struct {
-		name   string
-		params program.Params
-		want   string
+		name    string
+		params  program.Params
+		wantAlt string
+		want    []string // contents に含まれる文字列
+		notWant []string
 	}{
 		{
-			name:   "すべての項目あり",
-			params: program.Params{EventName: "ことならテック Meetup", Name: "基調講演", Location: "メインホール", StartAt: start},
-			want:   "【ことならテック Meetup】\nまもなく開始します\n基調講演\n開始時刻: 15:30\n場所: メインホール",
+			name:    "すべての項目あり",
+			params:  program.Params{EventName: "Meetup", Name: "基調講演", Location: "ホール", StartAt: start},
+			wantAlt: "まもなく開始 15:30〜 基調講演(ホール)",
+			want:    []string{`"text":"ホール"`, `"text":"Meetup"`, `"url":"https://img.example/x.jpg"`, `"uri":"https://example.com/event"`},
+			notWant: []string{"に始まります"},
 		},
 		{
-			name:   "イベント名と場所なし",
-			params: program.Params{Name: "休憩明けセッション", StartAt: start},
-			want:   "まもなく開始します\n休憩明けセッション\n開始時刻: 15:30",
+			name:    "場所とイベント名がなければ、代わりの文を出す",
+			params:  program.Params{Name: "休憩明け", StartAt: start},
+			wantAlt: "まもなく開始 15:30〜 休憩明け",
+			want:    []string{"に始まります"},
 		},
 		{
-			name:   "場所だけなし",
-			params: program.Params{EventName: "Meetup", Name: "LT", StartAt: start},
-			want:   "【Meetup】\nまもなく開始します\nLT\n開始時刻: 15:30",
-		},
-		{
-			name:   "日付をまたぐ 0 時台",
-			params: program.Params{Name: "深夜の部", StartAt: time.Date(2026, 11, 4, 0, 5, 0, 0, jst)},
-			want:   "まもなく開始します\n深夜の部\n開始時刻: 00:05",
-		},
-		{
-			name:   "記号や引用符を含んでいても、そのまま出す(テキストなので、エスケープしない)",
-			params: program.Params{Name: `A & B "C" <D>`, StartAt: start},
-			want:   "まもなく開始します\nA & B \"C\" <D>\n開始時刻: 15:30",
+			name:    "引用符や改行を含んでいても、JSON が壊れない",
+			params:  program.Params{Name: "A \"B\"\nC", EventName: "E\\", StartAt: start},
+			wantAlt: "まもなく開始 15:30〜 A \"B\"\nC",
+			want:    []string{`"text":"A \"B\"\nC"`, `"text":"E\\"`},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			msg, err := Render(notice.NewStartingSoon(newProgram(t, tt.params)))
+			n := notice.NewStartingSoon(newProgram(t, tt.params))
+			n.HeroImageURL, n.DetailURL = "https://img.example/x.jpg", "https://example.com/event"
+			msg, err := Render(n)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if msg.Type != "text" || msg.Text != tt.want {
-				t.Errorf("Message = %+v\nwant text:\n%q", msg, tt.want)
+			if msg.Type != "flex" || msg.AltText != tt.wantAlt {
+				t.Errorf("type = %q, altText = %q, want %q", msg.Type, msg.AltText, tt.wantAlt)
+			}
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, msg.Contents); err != nil {
+				t.Fatalf("contents が JSON として読めない: %v", err)
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(compact.String(), w) {
+					t.Errorf("%s を含むはず:\n%s", w, compact.String())
+				}
+			}
+			for _, w := range tt.notWant {
+				if strings.Contains(compact.String(), w) {
+					t.Errorf("%s を含まないはず", w)
+				}
 			}
 		})
+	}
+}
+
+func TestTruncate(t *testing.T) {
+	if got := truncate("あいうえお", 3); got != "あい…" {
+		t.Errorf("truncate = %q", got)
+	}
+	if got := truncate("あい", 3); got != "あい" {
+		t.Errorf("短ければそのまま: %q", got)
 	}
 }
 

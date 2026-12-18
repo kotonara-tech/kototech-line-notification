@@ -18,6 +18,11 @@ output "runtime_service_account" {
   value       = module.cloud_run_job_scan.runtime_service_account
 }
 
+output "hero_image_bucket" {
+  description = "取り込んだヒーロー画像を置く、公開のバケット"
+  value       = module.hero_image_bucket.name
+}
+
 output "artifact_registry_repository_url" {
   description = "イメージの push 先"
   value       = module.artifact_registry.repository_url

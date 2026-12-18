@@ -25,7 +25,9 @@ type example struct {
 		Location  string    `json:"location"`
 		StartAt   time.Time `json:"startAt"`
 	} `json:"program"`
-	Messages map[string]json.RawMessage `json:"messages"`
+	HeroImageURL string                     `json:"heroImageURL"`
+	DetailURL    string                     `json:"detailURL"`
+	Messages     map[string]json.RawMessage `json:"messages"`
 }
 
 func catalogDir(t *testing.T) string {
@@ -80,7 +82,7 @@ func checkExample(t *testing.T, kind notice.Kind, destination string, ex example
 	if err != nil {
 		t.Fatal(err)
 	}
-	msg, err := render(notice.Notice{Key: "catalog", Kind: kind, Program: p})
+	msg, err := render(notice.Notice{Key: "catalog", Kind: kind, Program: p, HeroImageURL: ex.HeroImageURL, DetailURL: ex.DetailURL})
 	if err != nil {
 		t.Fatal(err)
 	}
