@@ -36,6 +36,9 @@ Bot Token は、**シェルの変数・コマンドの引数・画面に出さ�
 
 既定は `docs/catalog/<種類>/examples.json` の `messages.slack`。`make test` が Go のテンプレートとの一致を確かめているので、本番で送るものと同じ形になる。例は、`name` で選ぶ(一覧: `node -e 'for (const e of require("./docs/catalog/starting-soon/examples.json")) console.log(e.name)'`)。
 
+- examples.json の `heroImageURL` は例のための値で、実在しないことがある(dev のバケットの `hero/0123abcd.jpg` は 404)。手順 2 で、メッセージの中のこの URL を `HERO_IMAGE_URL` に差し替えて送る。既定は、アプリの既定の画像(`docs/engineering/05-message-design.md` の「既定の画像」)。別の画像で確かめるときは、実在する公開 URL を `HERO_IMAGE_URL` に入れる。リンク(`detailURL`)は差し替えない
+- Slack は、送るときに画像ブロック(`image_url`)の画像を取りに行く。取れないと、`invalid_blocks`(`downloading image failed`)で送れない
+
 試作の Block Kit など、任意の JSON(`chat.postMessage` の本文から `channel` を除いたもの)を送ってもよい。
 
 ### 2. 本文のファイルを作る
@@ -43,13 +46,15 @@ Bot Token は、**シェルの変数・コマンドの引数・画面に出さ�
 ```bash
 PROJECT=$(gh variable get GCP_PROJECT_ID --env dev)
 CHANNEL=$(gh variable get SLACK_CHANNEL_ID --env dev)
+HERO_IMAGE_URL=${HERO_IMAGE_URL:-https://kotonara.tech/wp-content/uploads/2026/10/connpass-408629.png}
 PAYLOAD=$(mktemp --suffix=.json)
 node -e '
-const [file, name, channel, out] = process.argv.slice(1);
+const [file, name, channel, hero, out] = process.argv.slice(1);
 const ex = require(require("path").resolve(file)).find((e) => e.name === name);
 if (!ex) { console.error("例が見つからない: " + name); process.exit(1); }
-require("fs").writeFileSync(out, JSON.stringify({ channel, ...ex.messages.slack }));
-' docs/catalog/starting-soon/examples.json "すべての項目あり" "$CHANNEL" "$PAYLOAD"
+const msg = JSON.parse(JSON.stringify(ex.messages.slack).split(ex.heroImageURL).join(hero));
+require("fs").writeFileSync(out, JSON.stringify({ channel, ...msg }));
+' docs/catalog/starting-soon/examples.json "すべての項目あり" "$CHANNEL" "$HERO_IMAGE_URL" "$PAYLOAD"
 ```
 
 任意の JSON を送るときは、`node -e` の代わりに、そのファイルに `channel` を足して `$PAYLOAD` に書く。
@@ -72,12 +77,13 @@ rm -f "$PAYLOAD"
 
 - `"ok": true` なら、送れている。Slack の API は、失敗でも HTTP 200 を返すので、`ok` と `error` を見る
 - レスポンスに Token は含まれないが、必要な項目だけを表示する
+- `ok: true` で `warning: ignored_extra_attributes_for_image_block` が付くことがある。画像ブロックの属性は `type`・`image_url`・`alt_text` だけ(すべて必須)で、余計な属性はない。送れて、画像も出ているなら、無視してよい(2026-12 に確かめた)
 
 ### 5. 見た目を確かめてもらう
 
 送れたら、チャンネルで実際に見てもらい、結果を聞く。**届いたこと・見た目が正しいことは、API の `ok` からは分からない**ので、自分で合格にしない。
 
-確認の観点の例: 改行の位置、太字・見出し、`&` `<` `>` などの記号がそのまま出るか、全員へのメンションとして解釈されていないか、通知(プッシュ)に出る文。
+確認の観点の例: 画像、見出し(`header`)、開始・場所の 2 列(`fields`)、補足の行(`context`)、「詳細を見る」のリンク、改行の位置、`&` `<` `>` などの記号がそのまま出るか、全員へのメンションとして解釈されていないか、通知(プッシュ)に出る文。
 
 ## 失敗したとき
 
@@ -86,5 +92,5 @@ rm -f "$PAYLOAD"
 | `not_in_channel` | Bot を dev のチャンネルに招待する |
 | `channel_not_found` | `SLACK_CHANNEL_ID`(チャンネル名ではなく `C…` の ID)を確かめる |
 | `invalid_auth` / `not_authed` | Secret の値(最新の version)が、dev のワークスペースの Bot Token か確かめる。値は表示せず、人に確かめてもらう |
-| `invalid_blocks` | `response_metadata.messages` に、壊れている場所が出る |
+| `invalid_blocks` | `response_metadata.messages` に、壊れている場所が出る。`downloading image failed` は、画像の URL が取れない(`HERO_IMAGE_URL` を、実在する公開 URL にする) |
 | `gcloud` が `PERMISSION_DENIED` | ログイン中のアカウントに、dev の Secret を読む権限があるか(`gcloud auth list`) |

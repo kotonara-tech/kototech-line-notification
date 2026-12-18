@@ -47,7 +47,8 @@ gcloud(Secret) → curl(トークンの発行。--data-urlencode client_secret@-
 
 既定は `docs/catalog/<種類>/examples.json` の `messages.line`。`make test` が Go のテンプレートとの一致を確かめているので、本番で送るものと同じ形になる。例は、`name` で選ぶ(一覧: `node -e 'for (const e of require("./docs/catalog/starting-soon/examples.json")) console.log(e.name)'`)。
 
-- examples.json の画像の URL(ヒーロー画像など)は、例のための値で、実在しないことがある。画像も確かめたいときは、実在する公開 URL に差し替えた JSON を送る
+- examples.json の `heroImageURL` は例のための値で、実在しないことがある(dev のバケットの `hero/0123abcd.jpg` は 404)。手順 2 で、メッセージの中のこの URL を `HERO_IMAGE_URL` に差し替えて送る。既定は、アプリの既定の画像(`docs/engineering/05-message-design.md` の「既定の画像」)。別の画像で確かめるときは、実在する公開 URL を `HERO_IMAGE_URL` に入れる。リンク(`detailURL`)は差し替えない
+- LINE は、画像を表示するときに取りに行く。validate は、画像の URL が実在するかを見ないので、404 でも通り、トークでは画像が空白になる
 - 試作の Flex Message など、任意のメッセージ(`messages` の 1 要素の JSON)を送ってもよい
 
 ### 2. 本文のファイルを作る
@@ -56,14 +57,16 @@ gcloud(Secret) → curl(トークンの発行。--data-urlencode client_secret@-
 PROJECT=$(gh variable get GCP_PROJECT_ID --env dev)
 CHANNEL_ID=$(gh variable get LINE_CHANNEL_ID --env dev)
 USER_ID=${LINE_VERIFY_USER_ID:?送り先の userId を設定する}
+HERO_IMAGE_URL=${HERO_IMAGE_URL:-https://kotonara.tech/wp-content/uploads/2026/10/connpass-408629.png}
 PAYLOAD=$(mktemp --suffix=.json)
 node -e '
-const [file, name, to, out] = process.argv.slice(1);
+const [file, name, to, hero, out] = process.argv.slice(1);
 if (!/^U[0-9a-f]{32}$/.test(to)) { console.error("userId の形式が不正"); process.exit(1); }
 const ex = require(require("path").resolve(file)).find((e) => e.name === name);
 if (!ex) { console.error("例が見つからない: " + name); process.exit(1); }
-require("fs").writeFileSync(out, JSON.stringify({ to, messages: [ex.messages.line] }));
-' docs/catalog/starting-soon/examples.json "すべての項目あり" "$USER_ID" "$PAYLOAD"
+const msg = JSON.parse(JSON.stringify(ex.messages.line).split(ex.heroImageURL).join(hero));
+require("fs").writeFileSync(out, JSON.stringify({ to, messages: [msg] }));
+' docs/catalog/starting-soon/examples.json "すべての項目あり" "$USER_ID" "$HERO_IMAGE_URL" "$PAYLOAD"
 ```
 
 任意のメッセージを送るときは、`{ "to": "<userId>", "messages": [<メッセージ>] }` を `$PAYLOAD` に書く(1 回に 5 件まで)。
