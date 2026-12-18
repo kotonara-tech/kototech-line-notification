@@ -90,7 +90,9 @@ module "hero_image_bucket" {
   name                   = local.hero_image_bucket
   writer_service_account = module.cloud_run_job_scan.runtime_service_account
 
-  depends_on = [module.apis]
+  # バケットの作成には、デプロイ用サービスアカウントが自身に付与する roles/storage.admin が要る。
+  # module.github_oidc の付与と反映待ちが終わってから作る(#54)
+  depends_on = [module.apis, module.github_oidc]
 }
 
 module "cloud_scheduler_scan" {
