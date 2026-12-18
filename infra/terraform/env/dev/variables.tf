@@ -53,6 +53,39 @@ variable "line_channel_id" {
   }
 }
 
+variable "slack_channel_id" {
+  description = "通知を投稿する Slack のチャンネル ID(秘匿情報ではない)。空なら、Slack へは配信しない"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^([CG][A-Z0-9]{8,})?$", var.slack_channel_id))
+    error_message = "slack_channel_id の形式が不正です。C か G で始まる英大文字と数字の ID(チャンネル名ではない)か、空にしてください。前後に空白や改行を含みません。GitHub の Environment 変数 SLACK_CHANNEL_ID の値を確認してください。"
+  }
+}
+
+variable "fallback_hero_image_url" {
+  description = "ヒーロー画像がないときに使う画像の URL(アプリの環境変数 FALLBACK_HERO_IMAGE_URL)。空なら、アプリの既定値"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.fallback_hero_image_url == "" || can(regex("^https://[^\\s|<>]+$", var.fallback_hero_image_url))
+    error_message = "fallback_hero_image_url は、https の URL か、空にしてください(空白と | < > は使えません)。GitHub の Environment 変数 FALLBACK_HERO_IMAGE_URL の値を確認してください。"
+  }
+}
+
+variable "detail_url" {
+  description = "通知の「詳細を見る」のリンク先(アプリの環境変数 DETAIL_URL)。空なら、アプリの既定値"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.detail_url == "" || can(regex("^https://[^\\s|<>]+$", var.detail_url))
+    error_message = "detail_url は、https の URL か、空にしてください(空白と | < > は使えません)。GitHub の Environment 変数 DETAIL_URL の値を確認してください。"
+  }
+}
+
 variable "notify_lead_minutes" {
   description = "プログラムの開始の何分前から通知するか(アプリの環境変数 NOTIFY_LEAD_MINUTES)"
   type        = number

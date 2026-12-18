@@ -1,0 +1,37 @@
+{
+  "type": "flex",
+  "altText": {{json .AltText}},
+  "contents": {
+    "type": "bubble",
+    "size": "mega",
+    "hero": {"type": "image", "url": {{json .ImageURL}}, "size": "full", "aspectRatio": "40:21", "aspectMode": "cover"},
+    "body": {
+      "type": "box", "layout": "vertical", "paddingAll": "20px",
+      "contents": [
+        {"type": "text", "text": "まもなく開始", "size": "xs", "weight": "bold", "color": "#FFD98A"},
+        {"type": "text", "text": {{json .Name}}, "size": "xl", "weight": "bold", "color": "#FFFFFF", "wrap": true, "maxLines": 3, "margin": "xs"},
+        {
+          "type": "box", "layout": "horizontal", "margin": "lg",
+          "contents": [
+            {"type": "text", "text": {{json .StartTime}}, "size": "xxl", "weight": "bold", "color": "#FFFFFF", "flex": 0},
+            {
+              "type": "box", "layout": "vertical", "margin": "xl", "justifyContent": "center",
+              "contents": [
+                {{- if .Location}}{"type": "text", "text": {{json .Location}}, "size": "sm", "weight": "bold", "color": "#FFFFFF", "wrap": true}{{if .EventName}},{{end}}{{end}}
+                {{- if .EventName}}{"type": "text", "text": {{json .EventName}}, "size": "xs", "color": "#D9CCF0", "wrap": true}{{end}}
+                {{- if not (or .Location .EventName)}}{"type": "text", "text": "に始まります", "size": "sm", "color": "#D9CCF0"}{{end}}
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "footer": {
+      "type": "box", "layout": "vertical", "paddingAll": "12px",
+      "contents": [
+        {"type": "button", "style": "primary", "color": "#6D4BC1", "height": "sm", "action": {"type": "uri", "label": "詳細を見る", "uri": {{json .DetailURL}}}}
+      ]
+    },
+    "styles": {"body": {"backgroundColor": "#2A1A47"}, "footer": {"backgroundColor": "#2A1A47"}}
+  }
+}

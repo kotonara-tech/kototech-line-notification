@@ -1,0 +1,18 @@
+{
+  "text": {{json .AltText}},
+  "blocks": [
+    {"type": "image", "image_url": {{json .ImageURL}}, "alt_text": "イベントの画像"},
+    {"type": "header", "text": {"type": "plain_text", "text": {{json .Name}}}},
+    {
+      "type": "section",
+      "fields": [
+        {"type": "mrkdwn", "text": {{json (printf "*開始*\n%s" .StartTime)}}}
+        {{- if .Location}}, {"type": "mrkdwn", "text": {{json (printf "*場所*\n%s" .Location)}}}{{end}}
+      ]
+    },
+    {"type": "context", "elements": [{"type": "mrkdwn", "text": {{json (printf "まもなく開始します%s" .EventSuffix)}}}]},
+    {"type": "section", "text": {"type": "mrkdwn", "text": {{json (printf "<%s|詳細を見る>" .DetailURL)}}}}
+  ],
+  "unfurl_links": false,
+  "unfurl_media": false
+}

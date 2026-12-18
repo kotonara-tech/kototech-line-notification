@@ -97,6 +97,8 @@ func TestLoad_Invalid(t *testing.T) {
 		{"リードタイムが数値でない", func(e map[string]string) { e["NOTIFY_LEAD_MINUTES"] = "abc" }, "NOTIFY_LEAD_MINUTES"},
 		{"リードタイムが 0", func(e map[string]string) { e["NOTIFY_LEAD_MINUTES"] = "0" }, "NOTIFY_LEAD_MINUTES"},
 		{"リードタイムが大きすぎる", func(e map[string]string) { e["NOTIFY_LEAD_MINUTES"] = "100000" }, "NOTIFY_LEAD_MINUTES"},
+		{"Slack のトークンだけがない", func(e map[string]string) { e["SLACK_CHANNEL_ID"] = "C0123456789" }, "SLACK_BOT_TOKEN が未設定"},
+		{"Slack のチャンネルだけがない", func(e map[string]string) { e["SLACK_BOT_TOKEN"] = "dummy" }, "SLACK_CHANNEL_ID が未設定"},
 		{"チャネル ID が空白のみ", func(e map[string]string) { e["LINE_CHANNEL_ID"] = "   " }, "LINE_CHANNEL_ID が未設定"},
 	}
 	for _, tt := range tests {
@@ -139,6 +141,51 @@ func TestSecret_NeverLeaks(t *testing.T) {
 	for name, out := range outputs {
 		if strings.Contains(out, "super-secret") {
 			t.Errorf("%s にシークレットが含まれている: %s", name, out)
+		}
+	}
+}
+
+func TestLoad_SlackIsOptional(t *testing.T) {
+	env := validScan()
+	cfg, err := config.Load(lookup(env))
+	if err != nil || cfg.SlackEnabled() {
+		t.Errorf("Slack の設定がなければ、LINE だけで動くはず: %v, %v", cfg.SlackEnabled(), err)
+	}
+
+	env["SLACK_CHANNEL_ID"] = " C0123456789 "
+	env["SLACK_BOT_TOKEN"] = "slack-secret"
+	cfg, err = config.Load(lookup(env))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.SlackEnabled() || cfg.SlackChannelID != "C0123456789" || cfg.SlackBotToken.Reveal() != "slack-secret" {
+		t.Errorf("Slack の設定を読めていない: %q", cfg.SlackChannelID)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", cfg), "slack-secret") {
+		t.Error("トークンが出力に含まれている")
+	}
+}
+
+func TestLoad_ImageAndLink(t *testing.T) {
+	cfg, err := config.Load(lookup(validScan()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HeroImageBucket != "" || cfg.FallbackImageURL != "https://kotonara.tech/wp-content/uploads/2026/10/connpass-408629.png" || cfg.DetailURL != "https://kotonara.connpass.com/event/408629/" {
+		t.Errorf("未設定なら、既定の画像とリンクのはず: %+v", cfg)
+	}
+
+	env := validScan()
+	env["HERO_IMAGE_BUCKET"], env["DETAIL_URL"], env["FALLBACK_HERO_IMAGE_URL"] = "b", "https://example.com/e", "https://example.com/f.png"
+	if cfg, err := config.Load(lookup(env)); err != nil || cfg.HeroImageBucket != "b" || cfg.DetailURL != "https://example.com/e" || cfg.FallbackImageURL != "https://example.com/f.png" {
+		t.Errorf("上書きできるはず: %+v, %v", cfg, err)
+	}
+
+	for _, bad := range []string{"http://example.com/e", "https://example.com/a|b", "javascript:alert(1)", "https://user:pw@example.com/"} {
+		env := validScan()
+		env["DETAIL_URL"] = bad
+		if _, err := config.Load(lookup(env)); err == nil || !strings.Contains(err.Error(), "DETAIL_URL") {
+			t.Errorf("%q は受け付けないはず: %v", bad, err)
 		}
 	}
 }

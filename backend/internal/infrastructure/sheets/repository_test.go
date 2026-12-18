@@ -15,6 +15,11 @@ import (
 
 var jst = time.FixedZone("JST", 9*60*60)
 
+const (
+	line  = program.DestinationLINE
+	slack = program.DestinationSlack
+)
+
 type write struct {
 	row, col int
 	value    string
@@ -51,7 +56,7 @@ func newRepo(values ...[]any) (*Repository, *fakeGateway, *bytes.Buffer) {
 	gw := &fakeGateway{values: append([][]any{header}, values...)}
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
-	return newRepository(gw, jst, logger), gw, &logs
+	return newRepository(gw, jst, logger, line), gw, &logs
 }
 
 func TestListAll_SerialValues(t *testing.T) {
@@ -72,7 +77,7 @@ func TestListAll_SerialValues(t *testing.T) {
 	if p.Name() != "基調講演" || p.Location() != "メインホール" || p.EventName() != "ことならテック Meetup" {
 		t.Errorf("項目が違う: %q %q %q", p.Name(), p.Location(), p.EventName())
 	}
-	if p.IsNotified() {
+	if p.IsNotified(line) {
 		t.Error("未通知のはず")
 	}
 }
@@ -82,7 +87,7 @@ func TestListAll_ColumnOrderAndExtraColumnsDoNotMatter(t *testing.T) {
 		{"メモ", "通知済み", "プログラム名", "開始時刻", "日付"},
 		{"x", "", "並べ替えた列", serialClock(9, 0), serialDate(2026, 11, 3)},
 	}}
-	programs, err := newRepository(gw, jst, nil).ListAll(t.Context())
+	programs, err := newRepository(gw, jst, nil, line).ListAll(t.Context())
 	if err != nil || len(programs) != 1 {
 		t.Fatalf("読めるはず: %v, %d", err, len(programs))
 	}
@@ -185,7 +190,7 @@ func TestListAll_NotifiedColumn(t *testing.T) {
 	}
 	got := map[string]bool{}
 	for _, p := range programs {
-		got[p.Name()] = p.IsNotified()
+		got[p.Name()] = p.IsNotified(line)
 	}
 	want := map[string]bool{"未通知": false, "通知済み": true, "読めない値": true}
 	for name, w := range want {
@@ -219,7 +224,7 @@ func TestListAll_NotifyColumn(t *testing.T) {
 			if err != nil || len(programs) != 1 {
 				t.Fatalf("%v, %d", err, len(programs))
 			}
-			if got := programs[0].IsDueForNotice(now, lead); got != tt.want {
+			if got := programs[0].IsDueForNotice(line, now, lead); got != tt.want {
 				t.Errorf("通知対象 = %v, want %v", got, tt.want)
 			}
 		})
@@ -231,12 +236,12 @@ func TestListAll_OptionalColumnsMayBeMissing(t *testing.T) {
 		{"日付", "開始時刻", "プログラム名", "通知済み"},
 		{serialDate(2026, 11, 3), serialClock(10, 0), "最小構成", ""},
 	}}
-	programs, err := newRepository(gw, jst, nil).ListAll(t.Context())
+	programs, err := newRepository(gw, jst, nil, line).ListAll(t.Context())
 	if err != nil || len(programs) != 1 {
 		t.Fatalf("%v, %d", err, len(programs))
 	}
 	lead, _ := program.NewLeadTime(10)
-	if !programs[0].IsDueForNotice(time.Date(2026, 11, 3, 9, 55, 0, 0, jst), lead) {
+	if !programs[0].IsDueForNotice(line, time.Date(2026, 11, 3, 9, 55, 0, 0, jst), lead) {
 		t.Error("「通知する」列がなければ、通知するはず")
 	}
 }
@@ -252,7 +257,7 @@ func TestListAll_MissingRequiredHeaders(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := newRepository(&fakeGateway{values: tt.values}, jst, nil).ListAll(t.Context())
+			_, err := newRepository(&fakeGateway{values: tt.values}, jst, nil, line).ListAll(t.Context())
 			if err == nil || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("err = %v, want %q を含む", err, tt.want)
 			}
@@ -262,7 +267,7 @@ func TestListAll_MissingRequiredHeaders(t *testing.T) {
 
 func TestListAll_ReadError(t *testing.T) {
 	boom := errors.New("boom")
-	_, err := newRepository(&fakeGateway{readErr: boom}, jst, nil).ListAll(t.Context())
+	_, err := newRepository(&fakeGateway{readErr: boom}, jst, nil, line).ListAll(t.Context())
 	if !errors.Is(err, boom) {
 		t.Errorf("err = %v", err)
 	}
@@ -295,10 +300,10 @@ func TestSave_WritesNotifiedAtToTheRightCell(t *testing.T) {
 	}
 	b := programs[1]
 	at := time.Date(2026, 11, 3, 9, 55, 7, 0, time.UTC) // UTC で渡しても、JST で書かれる
-	if err := b.MarkNotified(at); err != nil {
+	if err := b.MarkNotified(line, at); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Save(t.Context(), b); err != nil {
+	if err := repo.Save(t.Context(), b, line); err != nil {
 		t.Fatal(err)
 	}
 	// 「通知済み」は 0 始まりで 7 列目、プログラム B は 3 行目
@@ -314,15 +319,15 @@ func TestSave_Errors(t *testing.T) {
 	t.Run("ListAll していないプログラムは保存できない", func(t *testing.T) {
 		repo, _, _ := newRepo()
 		p, _ := program.New(program.Params{Name: "A", StartAt: time.Date(2026, 11, 3, 10, 0, 0, 0, jst), NotifyEnabled: true})
-		_ = p.MarkNotified(time.Now())
-		if err := repo.Save(t.Context(), p); !errors.Is(err, program.ErrNotFound) {
+		_ = p.MarkNotified(line, time.Now())
+		if err := repo.Save(t.Context(), p, line); !errors.Is(err, program.ErrNotFound) {
 			t.Errorf("err = %v", err)
 		}
 	})
 	t.Run("通知済みでなければ保存しない", func(t *testing.T) {
 		repo, gw, _ := newRepo([]any{d, c, "", "A"})
 		programs, _ := repo.ListAll(t.Context())
-		if err := repo.Save(t.Context(), programs[0]); err == nil {
+		if err := repo.Save(t.Context(), programs[0], line); err == nil {
 			t.Error("エラーのはず")
 		}
 		if len(gw.writes) != 0 {
@@ -332,9 +337,9 @@ func TestSave_Errors(t *testing.T) {
 	t.Run("書き込みの失敗が返る", func(t *testing.T) {
 		repo, gw, _ := newRepo([]any{d, c, "", "A"})
 		programs, _ := repo.ListAll(t.Context())
-		_ = programs[0].MarkNotified(time.Now())
+		_ = programs[0].MarkNotified(line, time.Now())
 		gw.writeErr = errors.New("quota")
-		if err := repo.Save(t.Context(), programs[0]); !errors.Is(err, gw.writeErr) {
+		if err := repo.Save(t.Context(), programs[0], line); !errors.Is(err, gw.writeErr) {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -371,10 +376,10 @@ func TestSave_FollowsRowsThatMovedAfterListAll(t *testing.T) {
 	// 通知している間に、運用者が A の上へ行を挿入した(A は 2 行目から 3 行目へ)
 	gw.values = append([][]any{gw.values[0], {d, serialClock(9, 0), "", "挿入された行"}}, gw.values[1:]...)
 
-	if err := a.MarkNotified(time.Date(2026, 11, 3, 9, 55, 0, 0, jst)); err != nil {
+	if err := a.MarkNotified(line, time.Date(2026, 11, 3, 9, 55, 0, 0, jst)); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Save(t.Context(), a); err != nil {
+	if err := repo.Save(t.Context(), a, line); err != nil {
 		t.Fatal(err)
 	}
 	if len(gw.writes) != 1 || gw.writes[0].row != 3 {
@@ -392,8 +397,8 @@ func TestSave_DoesNotWriteWhenRowWasDeleted(t *testing.T) {
 	a := programs[0]
 	gw.values = append([][]any{gw.values[0]}, gw.values[2:]...) // A の行を削除(B が 2 行目に繰り上がる)
 
-	_ = a.MarkNotified(time.Now())
-	if err := repo.Save(t.Context(), a); !errors.Is(err, program.ErrNotFound) {
+	_ = a.MarkNotified(line, time.Now())
+	if err := repo.Save(t.Context(), a, line); !errors.Is(err, program.ErrNotFound) {
 		t.Errorf("行がなければ ErrNotFound のはず: %v", err)
 	}
 	if len(gw.writes) != 0 {
@@ -410,8 +415,8 @@ func TestSave_DoesNotOverwriteWhenAlreadyRecorded(t *testing.T) {
 	// 別の実行が先に通知済みを書き込んだ
 	gw.values[1] = []any{d, c, "", "A", "", "", "", "2026-11-03T09:54:00+09:00"}
 
-	_ = a.MarkNotified(time.Now())
-	if err := repo.Save(t.Context(), a); err != nil {
+	_ = a.MarkNotified(line, time.Now())
+	if err := repo.Save(t.Context(), a, line); err != nil {
 		t.Errorf("記録済みなら、何もせず成功のはず: %v", err)
 	}
 	if len(gw.writes) != 0 {
@@ -445,11 +450,13 @@ func TestFindColumns_Warnings(t *testing.T) {
 		{"場所の打ち間違い", []any{"日付", "開始時刻", "プログラム名", "通知済み", "開催場所"}, "場所"},
 		{"イベント名の打ち間違い", []any{"日付", "開始時刻", "プログラム名", "通知済み", "イベント"}, "イベント名"},
 		{"必須の見出しの重複", []any{"日付", "開始時刻", "プログラム名", "通知済み", "通知済み"}, "重複"},
+		{"Slack の列は、使っていなくても警告しない", []any{"日付", "開始時刻", "プログラム名", "通知済み", "Slack通知済み"}, ""},
+		{"配信先の打ち間違い", []any{"日付", "開始時刻", "プログラム名", "通知済み", "配信先(JSON)"}, "配信先"},
 		{"メモ列の重複は警告しない", []any{"日付", "開始時刻", "プログラム名", "通知済み", "メモ", "メモ"}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, warnings, err := findColumns(tt.header)
+			_, warnings, err := findColumns(tt.header, []program.Destination{line})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -467,7 +474,7 @@ func TestFindColumns_Warnings(t *testing.T) {
 func TestListAll_LogsHeaderWarnings(t *testing.T) {
 	gw := &fakeGateway{values: [][]any{{"日付", "開始時刻", "プログラム名", "通知済み", "通知する?"}}}
 	var logs bytes.Buffer
-	repo := newRepository(gw, jst, slog.New(slog.NewTextHandler(&logs, nil)))
+	repo := newRepository(gw, jst, slog.New(slog.NewTextHandler(&logs, nil)), line)
 	if _, err := repo.ListAll(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -514,5 +521,134 @@ func TestListAll_ImplausibleNumbersAreSkippedWithWarning(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "row=2") || !strings.Contains(logs.String(), "row=3") {
 		t.Errorf("読めない行は、行番号つきで警告するはず:\n%s", logs.String())
+	}
+}
+
+func TestSlackColumn(t *testing.T) {
+	d, c := serialDate(2026, 11, 3), serialClock(10, 0)
+	head := []any{"日付", "開始時刻", "プログラム名", "通知済み", "Slack通知済み"}
+
+	t.Run("配信先ごとに読む", func(t *testing.T) {
+		gw := &fakeGateway{values: [][]any{head, {d, c, "A", "2026-11-03T09:55:00+09:00", ""}, {d, c, "B", "", "手で書いた"}}}
+		programs, err := newRepository(gw, jst, nil, line, slack).ListAll(t.Context())
+		if err != nil || len(programs) != 2 {
+			t.Fatalf("%v, %d", err, len(programs))
+		}
+		if a := programs[0]; !a.IsNotified(line) || a.IsNotified(slack) {
+			t.Error("A は、LINE だけ通知済みのはず")
+		}
+		if b := programs[1]; b.IsNotified(line) || !b.IsNotified(slack) {
+			t.Error("B は、Slack だけ通知済みのはず")
+		}
+	})
+	t.Run("LINE が記録済みでも、Slack の列に書く", func(t *testing.T) {
+		gw := &fakeGateway{values: [][]any{head, {d, c, "A", "2026-11-03T09:55:00+09:00"}}}
+		repo := newRepository(gw, jst, nil, line, slack)
+		programs, _ := repo.ListAll(t.Context())
+		_ = programs[0].MarkNotified(slack, time.Date(2026, 11, 3, 9, 56, 0, 0, jst))
+		if err := repo.Save(t.Context(), programs[0], slack); err != nil {
+			t.Fatal(err)
+		}
+		want := write{row: 2, col: 4, value: "2026-11-03T09:56:00+09:00"}
+		if len(gw.writes) != 1 || gw.writes[0] != want {
+			t.Errorf("writes = %+v, want %+v", gw.writes, want)
+		}
+	})
+	t.Run("Slack を使うのに列がなければ、送る前に失敗する", func(t *testing.T) {
+		repo := newRepository(&fakeGateway{values: [][]any{header}}, jst, nil, line, slack)
+		if _, err := repo.ListAll(t.Context()); err == nil || !strings.Contains(err.Error(), "Slack通知済み") {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+func TestDestinationColumn(t *testing.T) {
+	d, c := serialDate(2026, 11, 3), serialClock(10, 0)
+	head := []any{"日付", "開始時刻", "プログラム名", "通知済み", "Slack通知済み", "通知する", "配信先"}
+	now := time.Date(2026, 11, 3, 9, 55, 0, 0, jst)
+	lead, _ := program.NewLeadTime(10)
+
+	tests := []struct {
+		name                string
+		value               any
+		wantLINE, wantSlack bool
+		wantWarning         string // 空なら警告なし
+	}{
+		{"両方", `["line","slack"]`, true, true, ""},
+		{"LINE だけ", `["line"]`, true, false, ""},
+		{"Slack だけ", `["slack"]`, false, true, ""},
+		{"どこにも送らない", `[]`, false, false, ""},
+		{"空白・改行・大文字が混ざる", " [ \"LINE\",\n \"Slack\" ] ", true, true, ""},
+		{"全角の記号が混ざる", `［“line”、“slack”］`, true, true, ""},
+		{"空欄は、送らずに警告する", "", false, false, "空欄"},
+		{"知らない配信先が 1 つでもあれば、送らずに警告する", `["line","slak"]`, false, false, "知らない配信先"},
+		{"JSON でない", `line, slack`, false, false, "JSON"},
+		{"配列でない", `{"line":true}`, false, false, "JSON"},
+		{"null", `null`, false, false, "JSON"},
+		{"チェックボックスの値", true, false, false, "JSON"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			gw := &fakeGateway{values: [][]any{head, {d, c, "A", "", "", true, tt.value}}}
+			programs, err := newRepository(gw, jst, slog.New(slog.NewTextHandler(&logs, nil)), line, slack).ListAll(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			gotLINE, gotSlack := false, false
+			for _, p := range programs {
+				gotLINE, gotSlack = p.IsDueForNotice(line, now, lead), p.IsDueForNotice(slack, now, lead)
+			}
+			if gotLINE != tt.wantLINE || gotSlack != tt.wantSlack {
+				t.Errorf("LINE %v, Slack %v, want %v, %v", gotLINE, gotSlack, tt.wantLINE, tt.wantSlack)
+			}
+			if tt.wantWarning == "" && logs.Len() != 0 {
+				t.Errorf("警告は出ないはず:\n%s", logs.String())
+			}
+			if tt.wantWarning != "" && (!strings.Contains(logs.String(), tt.wantWarning) || !strings.Contains(logs.String(), "row=2")) {
+				t.Errorf("%q を含む、行番号つきの警告が出るはず:\n%s", tt.wantWarning, logs.String())
+			}
+		})
+	}
+
+	t.Run("通知しない行は、空欄でも警告しない", func(t *testing.T) {
+		var logs bytes.Buffer
+		gw := &fakeGateway{values: [][]any{head, {d, c, "休憩", "", "", false, ""}}}
+		if _, err := newRepository(gw, jst, slog.New(slog.NewTextHandler(&logs, nil)), line, slack).ListAll(t.Context()); err != nil || logs.Len() != 0 {
+			t.Errorf("%v\n%s", err, logs.String())
+		}
+	})
+	t.Run("列がなければ、設定済みのすべての配信先へ送る", func(t *testing.T) {
+		gw := &fakeGateway{values: [][]any{head[:5], {d, c, "A"}}}
+		programs, err := newRepository(gw, jst, nil, line, slack).ListAll(t.Context())
+		if err != nil || len(programs) != 1 || !programs[0].SendsTo(line) || !programs[0].SendsTo(slack) {
+			t.Errorf("両方へ送るはず: %v, %d 件", err, len(programs))
+		}
+	})
+	t.Run("設定されていない配信先は、まとめて 1 回警告する", func(t *testing.T) {
+		var logs bytes.Buffer
+		gw := &fakeGateway{values: [][]any{head, {d, c, "A", "", "", true, `["slack"]`}, {d, c, "B", "", "", true, `["line","slack"]`}}}
+		if _, err := newRepository(gw, jst, slog.New(slog.NewTextHandler(&logs, nil)), line).ListAll(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Count(logs.String(), "level=WARN") != 1 || !strings.Contains(logs.String(), "rows=2") {
+			t.Errorf("slack の警告が 1 回、2 行分と出るはず:\n%s", logs.String())
+		}
+	})
+}
+
+func TestHeroImageColumn(t *testing.T) {
+	d, c := serialDate(2026, 11, 3), serialClock(10, 0)
+	gw := &fakeGateway{values: [][]any{
+		{"日付", "開始時刻", "プログラム名", "通知済み", "ヒーロー画像"},
+		{d, c, "A", "", " https://example.com/a.png "},
+		{d, c, "B", ""},
+	}}
+	programs, err := newRepository(gw, jst, nil, line).ListAll(t.Context())
+	if err != nil || len(programs) != 2 {
+		t.Fatalf("%v, %d", err, len(programs))
+	}
+	if programs[0].HeroImage() != "https://example.com/a.png" || programs[1].HeroImage() != "" {
+		t.Errorf("画像 = %q, %q", programs[0].HeroImage(), programs[1].HeroImage())
 	}
 }

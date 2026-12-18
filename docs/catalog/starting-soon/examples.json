@@ -1,0 +1,481 @@
+[
+  {
+    "name": "すべての項目あり",
+    "program": {
+      "eventName": "ことならテック Meetup",
+      "name": "基調講演",
+      "location": "メインホール",
+      "startAt": "2026-11-03T15:30:00+09:00"
+    },
+    "heroImageURL": "https://storage.googleapis.com/kototech-line-dev-hero-images/hero/0123abcd.jpg",
+    "detailURL": "https://kotonara.connpass.com/event/408629/",
+    "messages": {
+      "line": {
+        "type": "flex",
+        "altText": "まもなく開始 15:30〜 基調講演(メインホール)",
+        "contents": {
+          "type": "bubble",
+          "size": "mega",
+          "hero": {
+            "type": "image",
+            "url": "https://storage.googleapis.com/kototech-line-dev-hero-images/hero/0123abcd.jpg",
+            "size": "full",
+            "aspectRatio": "40:21",
+            "aspectMode": "cover"
+          },
+          "body": {
+            "type": "box",
+            "layout": "vertical",
+            "paddingAll": "20px",
+            "contents": [
+              {
+                "type": "text",
+                "text": "まもなく開始",
+                "size": "xs",
+                "weight": "bold",
+                "color": "#FFD98A"
+              },
+              {
+                "type": "text",
+                "text": "基調講演",
+                "size": "xl",
+                "weight": "bold",
+                "color": "#FFFFFF",
+                "wrap": true,
+                "maxLines": 3,
+                "margin": "xs"
+              },
+              {
+                "type": "box",
+                "layout": "horizontal",
+                "margin": "lg",
+                "contents": [
+                  {
+                    "type": "text",
+                    "text": "15:30",
+                    "size": "xxl",
+                    "weight": "bold",
+                    "color": "#FFFFFF",
+                    "flex": 0
+                  },
+                  {
+                    "type": "box",
+                    "layout": "vertical",
+                    "margin": "xl",
+                    "justifyContent": "center",
+                    "contents": [
+                      {
+                        "type": "text",
+                        "text": "メインホール",
+                        "size": "sm",
+                        "weight": "bold",
+                        "color": "#FFFFFF",
+                        "wrap": true
+                      },
+                      {
+                        "type": "text",
+                        "text": "ことならテック Meetup",
+                        "size": "xs",
+                        "color": "#D9CCF0",
+                        "wrap": true
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "footer": {
+            "type": "box",
+            "layout": "vertical",
+            "paddingAll": "12px",
+            "contents": [
+              {
+                "type": "button",
+                "style": "primary",
+                "color": "#6D4BC1",
+                "height": "sm",
+                "action": {
+                  "type": "uri",
+                  "label": "詳細を見る",
+                  "uri": "https://kotonara.connpass.com/event/408629/"
+                }
+              }
+            ]
+          },
+          "styles": {
+            "body": {
+              "backgroundColor": "#2A1A47"
+            },
+            "footer": {
+              "backgroundColor": "#2A1A47"
+            }
+          }
+        }
+      },
+      "slack": {
+        "text": "まもなく開始 15:30〜 基調講演(メインホール)",
+        "blocks": [
+          {
+            "type": "image",
+            "image_url": "https://storage.googleapis.com/kototech-line-dev-hero-images/hero/0123abcd.jpg",
+            "alt_text": "イベントの画像"
+          },
+          {
+            "type": "header",
+            "text": {
+              "type": "plain_text",
+              "text": "基調講演"
+            }
+          },
+          {
+            "type": "section",
+            "fields": [
+              {
+                "type": "mrkdwn",
+                "text": "*開始*\n15:30"
+              },
+              {
+                "type": "mrkdwn",
+                "text": "*場所*\nメインホール"
+              }
+            ]
+          },
+          {
+            "type": "context",
+            "elements": [
+              {
+                "type": "mrkdwn",
+                "text": "まもなく開始します  |  ことならテック Meetup"
+              }
+            ]
+          },
+          {
+            "type": "section",
+            "text": {
+              "type": "mrkdwn",
+              "text": "<https://kotonara.connpass.com/event/408629/|詳細を見る>"
+            }
+          }
+        ],
+        "unfurl_links": false,
+        "unfurl_media": false
+      }
+    }
+  },
+  {
+    "name": "イベント名と場所なし。ヒーロー画像なしは既定の画像",
+    "program": {
+      "eventName": "",
+      "name": "休憩明けセッション",
+      "location": "",
+      "startAt": "2026-11-03T15:30:00+09:00"
+    },
+    "heroImageURL": "https://kotonara.tech/wp-content/uploads/2026/10/connpass-408629.png",
+    "detailURL": "https://kotonara.connpass.com/event/408629/",
+    "messages": {
+      "line": {
+        "type": "flex",
+        "altText": "まもなく開始 15:30〜 休憩明けセッション",
+        "contents": {
+          "type": "bubble",
+          "size": "mega",
+          "hero": {
+            "type": "image",
+            "url": "https://kotonara.tech/wp-content/uploads/2026/10/connpass-408629.png",
+            "size": "full",
+            "aspectRatio": "40:21",
+            "aspectMode": "cover"
+          },
+          "body": {
+            "type": "box",
+            "layout": "vertical",
+            "paddingAll": "20px",
+            "contents": [
+              {
+                "type": "text",
+                "text": "まもなく開始",
+                "size": "xs",
+                "weight": "bold",
+                "color": "#FFD98A"
+              },
+              {
+                "type": "text",
+                "text": "休憩明けセッション",
+                "size": "xl",
+                "weight": "bold",
+                "color": "#FFFFFF",
+                "wrap": true,
+                "maxLines": 3,
+                "margin": "xs"
+              },
+              {
+                "type": "box",
+                "layout": "horizontal",
+                "margin": "lg",
+                "contents": [
+                  {
+                    "type": "text",
+                    "text": "15:30",
+                    "size": "xxl",
+                    "weight": "bold",
+                    "color": "#FFFFFF",
+                    "flex": 0
+                  },
+                  {
+                    "type": "box",
+                    "layout": "vertical",
+                    "margin": "xl",
+                    "justifyContent": "center",
+                    "contents": [
+                      {
+                        "type": "text",
+                        "text": "に始まります",
+                        "size": "sm",
+                        "color": "#D9CCF0"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "footer": {
+            "type": "box",
+            "layout": "vertical",
+            "paddingAll": "12px",
+            "contents": [
+              {
+                "type": "button",
+                "style": "primary",
+                "color": "#6D4BC1",
+                "height": "sm",
+                "action": {
+                  "type": "uri",
+                  "label": "詳細を見る",
+                  "uri": "https://kotonara.connpass.com/event/408629/"
+                }
+              }
+            ]
+          },
+          "styles": {
+            "body": {
+              "backgroundColor": "#2A1A47"
+            },
+            "footer": {
+              "backgroundColor": "#2A1A47"
+            }
+          }
+        }
+      },
+      "slack": {
+        "text": "まもなく開始 15:30〜 休憩明けセッション",
+        "blocks": [
+          {
+            "type": "image",
+            "image_url": "https://kotonara.tech/wp-content/uploads/2026/10/connpass-408629.png",
+            "alt_text": "イベントの画像"
+          },
+          {
+            "type": "header",
+            "text": {
+              "type": "plain_text",
+              "text": "休憩明けセッション"
+            }
+          },
+          {
+            "type": "section",
+            "fields": [
+              {
+                "type": "mrkdwn",
+                "text": "*開始*\n15:30"
+              }
+            ]
+          },
+          {
+            "type": "context",
+            "elements": [
+              {
+                "type": "mrkdwn",
+                "text": "まもなく開始します"
+              }
+            ]
+          },
+          {
+            "type": "section",
+            "text": {
+              "type": "mrkdwn",
+              "text": "<https://kotonara.connpass.com/event/408629/|詳細を見る>"
+            }
+          }
+        ],
+        "unfurl_links": false,
+        "unfurl_media": false
+      }
+    }
+  },
+  {
+    "name": "記号を含む値",
+    "program": {
+      "eventName": "Q&A <特別回>",
+      "name": "Q&A <!channel>",
+      "location": "A&B 会議室",
+      "startAt": "2026-11-03T15:30:00+09:00"
+    },
+    "heroImageURL": "https://storage.googleapis.com/kototech-line-dev-hero-images/hero/0123abcd.jpg",
+    "detailURL": "https://kotonara.connpass.com/event/408629/",
+    "messages": {
+      "line": {
+        "type": "flex",
+        "altText": "まもなく開始 15:30〜 Q&A <!channel>(A&B 会議室)",
+        "contents": {
+          "type": "bubble",
+          "size": "mega",
+          "hero": {
+            "type": "image",
+            "url": "https://storage.googleapis.com/kototech-line-dev-hero-images/hero/0123abcd.jpg",
+            "size": "full",
+            "aspectRatio": "40:21",
+            "aspectMode": "cover"
+          },
+          "body": {
+            "type": "box",
+            "layout": "vertical",
+            "paddingAll": "20px",
+            "contents": [
+              {
+                "type": "text",
+                "text": "まもなく開始",
+                "size": "xs",
+                "weight": "bold",
+                "color": "#FFD98A"
+              },
+              {
+                "type": "text",
+                "text": "Q&A <!channel>",
+                "size": "xl",
+                "weight": "bold",
+                "color": "#FFFFFF",
+                "wrap": true,
+                "maxLines": 3,
+                "margin": "xs"
+              },
+              {
+                "type": "box",
+                "layout": "horizontal",
+                "margin": "lg",
+                "contents": [
+                  {
+                    "type": "text",
+                    "text": "15:30",
+                    "size": "xxl",
+                    "weight": "bold",
+                    "color": "#FFFFFF",
+                    "flex": 0
+                  },
+                  {
+                    "type": "box",
+                    "layout": "vertical",
+                    "margin": "xl",
+                    "justifyContent": "center",
+                    "contents": [
+                      {
+                        "type": "text",
+                        "text": "A&B 会議室",
+                        "size": "sm",
+                        "weight": "bold",
+                        "color": "#FFFFFF",
+                        "wrap": true
+                      },
+                      {
+                        "type": "text",
+                        "text": "Q&A <特別回>",
+                        "size": "xs",
+                        "color": "#D9CCF0",
+                        "wrap": true
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "footer": {
+            "type": "box",
+            "layout": "vertical",
+            "paddingAll": "12px",
+            "contents": [
+              {
+                "type": "button",
+                "style": "primary",
+                "color": "#6D4BC1",
+                "height": "sm",
+                "action": {
+                  "type": "uri",
+                  "label": "詳細を見る",
+                  "uri": "https://kotonara.connpass.com/event/408629/"
+                }
+              }
+            ]
+          },
+          "styles": {
+            "body": {
+              "backgroundColor": "#2A1A47"
+            },
+            "footer": {
+              "backgroundColor": "#2A1A47"
+            }
+          }
+        }
+      },
+      "slack": {
+        "text": "まもなく開始 15:30〜 Q&amp;A &lt;!channel&gt;(A&amp;B 会議室)",
+        "blocks": [
+          {
+            "type": "image",
+            "image_url": "https://storage.googleapis.com/kototech-line-dev-hero-images/hero/0123abcd.jpg",
+            "alt_text": "イベントの画像"
+          },
+          {
+            "type": "header",
+            "text": {
+              "type": "plain_text",
+              "text": "Q&A <!channel>"
+            }
+          },
+          {
+            "type": "section",
+            "fields": [
+              {
+                "type": "mrkdwn",
+                "text": "*開始*\n15:30"
+              },
+              {
+                "type": "mrkdwn",
+                "text": "*場所*\nA&amp;B 会議室"
+              }
+            ]
+          },
+          {
+            "type": "context",
+            "elements": [
+              {
+                "type": "mrkdwn",
+                "text": "まもなく開始します  |  Q&amp;A &lt;特別回&gt;"
+              }
+            ]
+          },
+          {
+            "type": "section",
+            "text": {
+              "type": "mrkdwn",
+              "text": "<https://kotonara.connpass.com/event/408629/|詳細を見る>"
+            }
+          }
+        ],
+        "unfurl_links": false,
+        "unfurl_media": false
+      }
+    }
+  }
+]

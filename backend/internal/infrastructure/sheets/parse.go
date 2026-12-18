@@ -1,11 +1,15 @@
 package sheets
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kotonara-tech/kototech-line-notification/backend/internal/domain/program"
 )
 
 // Sheets のシリアル値は、1899-12-30 からの日数(小数部は 1 日の中の割合)。
@@ -109,4 +113,29 @@ func disabledNotify(v any) bool {
 	default:
 		return false
 	}
+}
+
+// jsonReplacer は、日本語入力で混ざりやすい、全角の記号を半角にする。
+var jsonReplacer = strings.NewReplacer("“", `"`, "”", `"`, "＂", `"`, "［", "[", "］", "]", "，", ",", "、", ",", "　", " ")
+
+// parseDestinations は「配信先」列を読む。値は、配信先の名前の JSON の配列(例: ["line","slack"])。
+// [] は「どこにも送らない」という指定として受け付ける。空欄は、指定漏れとしてエラーにする。
+func parseDestinations(v any) ([]program.Destination, error) {
+	s := jsonReplacer.Replace(text(v))
+	if s == "" {
+		return nil, errors.New(`空欄(例: ["line","slack"]。どこにも送らないなら [])`)
+	}
+	var names []string
+	if err := json.Unmarshal([]byte(s), &names); err != nil || names == nil {
+		return nil, fmt.Errorf(`JSON の配列として読めない: %q(例: ["line","slack"])`, s)
+	}
+	destinations := make([]program.Destination, 0, len(names))
+	for _, name := range names {
+		d, err := program.ParseDestination(name)
+		if err != nil {
+			return nil, err
+		}
+		destinations = append(destinations, d)
+	}
+	return destinations, nil
 }

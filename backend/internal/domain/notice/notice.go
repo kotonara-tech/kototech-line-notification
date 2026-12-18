@@ -30,6 +30,10 @@ type Notice struct {
 	Kind Kind
 	// Program は、通知の元になるプログラム。文面に差し込む値は、ここから取る。
 	Program *program.Program
+	// HeroImageURL は、通知に載せる画像の URL。送ってよいことを確かめたもの(取り込んだ画像か、既定の画像)。
+	HeroImageURL string
+	// DetailURL は、「詳細を見る」のリンク先。
+	DetailURL string
 }
 
 // NewStartingSoon は、プログラムがまもなく始まることを伝える通知を作る。

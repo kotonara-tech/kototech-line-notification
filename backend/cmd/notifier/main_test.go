@@ -16,7 +16,7 @@ func TestRun_ExitCodes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// 他の環境変数の影響を受けないよう、関係する変数をすべて空にしてから設定する
-			for _, k := range []string{"ROLE", "APP_ENV", "SPREADSHEET_ID", "LINE_CHANNEL_ID", "LINE_CHANNEL_SECRET", "SHEET_NAME", "NOTIFY_LEAD_MINUTES"} {
+			for _, k := range []string{"ROLE", "APP_ENV", "SPREADSHEET_ID", "LINE_CHANNEL_ID", "LINE_CHANNEL_SECRET", "SHEET_NAME", "NOTIFY_LEAD_MINUTES", "SLACK_CHANNEL_ID", "SLACK_BOT_TOKEN", "HERO_IMAGE_BUCKET", "FALLBACK_HERO_IMAGE_URL", "DETAIL_URL"} {
 				t.Setenv(k, "")
 			}
 			for k, v := range tt.env {
