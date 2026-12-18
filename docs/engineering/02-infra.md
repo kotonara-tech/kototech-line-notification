@@ -275,6 +275,7 @@ GitHub Actions 用の `github-deployer` には、プロジェクトレベルで�
 | Terraform: Artifact Registry | `roles/artifactregistry.admin` |
 | Terraform: Secret Manager | `roles/secretmanager.admin` |
 | Terraform: Cloud Scheduler | `roles/cloudscheduler.admin` |
+| Terraform: ヒーロー画像のバケット | `roles/storage.admin` |
 | state バケット(ops プロジェクト) | `roles/storage.objectAdmin`(`bootstrap/` の `state_admins` で付与) |
 
 注意:
@@ -283,6 +284,8 @@ GitHub Actions 用の `github-deployer` には、プロジェクトレベルで�
 - `secretmanager.admin` は Secret の値を読む権限(`versions.access`)も含む。値を読めない専用のカスタムロールに絞る案は、必要になったら検討する
 - prod の Workload Identity は `refs/heads/main` のみ許可するため、**PR 上では prod の `terraform plan` は実行できない**(dev は可能)。prod の plan / apply は、`main` へのマージ後に、手動で起動して行う(最新の `main` の SHA を入力)
 - `terraform apply` で Workload Identity Pool・サービスアカウント・IAM 自体を変更すると、実行中の認証を壊す恐れがある。変更時は plan の差分を必ず確認する
+- このロールは、`github-deployer` 自身の `apply` で付与する。付与したロールを同じ `apply` で使うリソース(ヒーロー画像のバケットなど)は、`depends_on` で `module.github_oidc` を待つ。待たないと、付与と作成が同時に始まり、作成が 403 で失敗する(#54。dev で起きた)
+- `depends_on` が保証するのは順序だけで、IAM の付与から反映までの遅延は待たない。ロールを足した初回の `apply` が 403 で失敗したら、再実行する(冪等)。反映を待つ仕組み(`time_sleep` など)はコードに持たない(1 回きりの移行のために、state に残るリソースを作らない)
 
 ## 未実施・未決
 
