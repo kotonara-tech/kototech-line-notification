@@ -6,6 +6,7 @@ package template
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -17,12 +18,8 @@ import (
 // ErrUnknownKind は、テンプレートが登録されていない通知の種類。
 var ErrUnknownKind = errors.New("テンプレートがない通知の種類")
 
-// Message は、chat.postMessage に送るメッセージの内容(送信先を除く)。
-type Message struct {
-	Text string `json:"text"`
-	// Mrkdwn は、本文を Slack の装飾(*太字* など)として解釈するか。省略すると true になるため、常に送る。
-	Mrkdwn bool `json:"mrkdwn"`
-}
+// Message は、chat.postMessage に送るメッセージの内容(送信先の channel を除く JSON のオブジェクト)。
+type Message map[string]json.RawMessage
 
 type renderer func(n notice.Notice) (Message, error)
 
@@ -35,26 +32,50 @@ var renderers = map[notice.Kind]renderer{
 func Render(n notice.Notice) (Message, error) {
 	r, ok := renderers[n.Kind]
 	if !ok {
-		return Message{}, fmt.Errorf("%w: %q", ErrUnknownKind, n.Kind)
+		return nil, fmt.Errorf("%w: %q", ErrUnknownKind, n.Kind)
 	}
 	if n.Program == nil {
-		return Message{}, fmt.Errorf("通知 %q に、元のプログラムがない", n.Kind)
+		return nil, fmt.Errorf("通知 %q に、元のプログラムがない", n.Kind)
 	}
 	return r(n)
 }
 
 // escaper は、Slack の制御文字を置き換える。工程表の値に <!channel> などが入っていても、
-// 全員へのメンションやリンクとして解釈されないようにする。
+// 全員へのメンションやリンクとして解釈されないようにする。mrkdwn と text に入れる値に使う。
 var escaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 
-func newTemplate(name, text string) *texttemplate.Template {
-	return texttemplate.Must(texttemplate.New(name).Option("missingkey=error").Parse(text))
+// 見出し(header)の上限は 150 文字。
+const maxHeader = 150
+
+// truncate は、文字数(rune)で切り詰める。
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
 }
 
-func execute(t *texttemplate.Template, data any) (string, error) {
+var funcs = texttemplate.FuncMap{
+	"json": func(v any) (string, error) {
+		b, err := json.Marshal(v)
+		return string(b), err
+	},
+}
+
+func newTemplate(name, text string) *texttemplate.Template {
+	return texttemplate.Must(texttemplate.New(name).Funcs(funcs).Option("missingkey=error").Parse(text))
+}
+
+// renderJSON は、テンプレートに値を当てはめ、JSON のオブジェクトとして読めることを確かめる。
+func renderJSON(t *texttemplate.Template, data any) (Message, error) {
 	var buf bytes.Buffer
 	if err := t.Execute(&buf, data); err != nil {
-		return "", fmt.Errorf("テンプレート %q の描画: %w", t.Name(), err)
+		return nil, fmt.Errorf("テンプレート %q の描画: %w", t.Name(), err)
 	}
-	return buf.String(), nil
+	var m Message
+	if err := json.Unmarshal(buf.Bytes(), &m); err != nil {
+		return nil, fmt.Errorf("テンプレート %q の出力が JSON として読めない: %w", t.Name(), err)
+	}
+	return m, nil
 }

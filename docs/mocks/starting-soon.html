@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>開始間近の通知(starting-soon)の見た目の案</title>
+<style>
+:root{--ink:#1c2430;--sub:#5d6876;--line:#dde2e8;--bg:#f5f7f9}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hiragino Sans","Yu Gothic UI","Yu Gothic",Meiryo,"Noto Sans JP",sans-serif;line-height:1.7}
+main{max-width:1120px;margin:0 auto;padding:32px 20px 80px}
+h1{font-size:26px;line-height:1.4;margin:0 0 8px}
+h2{font-size:21px;margin:0 0 4px}
+p{margin:0 0 12px;max-width:72ch}
+.note{color:var(--sub);font-size:14px}
+.states{position:sticky;top:0;z-index:5;background:var(--bg);padding:12px 0;margin:16px 0 8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-bottom:1px solid var(--line)}
+.states button{font:inherit;font-size:14px;padding:6px 14px;border:1px solid #b9c2cc;border-radius:6px;background:#fff;color:var(--ink);cursor:pointer}
+.states button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.states button:focus-visible,summary:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
+section{padding:32px 0;border-bottom:1px solid var(--line)}
+.pair{display:grid;grid-template-columns:minmax(0,375px) minmax(0,1fr);gap:28px;margin-top:16px;align-items:start}
+@media(max-width:820px){.pair{grid-template-columns:minmax(0,1fr)}}
+.cap{font-size:13px;color:var(--sub);margin:0 0 6px}
+/* LINE のトーク画面 */
+.talk{background:#8cabd8;border-radius:10px;padding:16px 12px;min-height:200px}
+.row{display:flex;gap:8px;align-items:flex-start}
+.avatar{width:36px;height:36px;border-radius:50%;background:#fff;flex:none;display:grid;place-items:center;font-size:11px;font-weight:700;color:#0b7a53}
+.who{font-size:12px;color:#26364d;margin-bottom:4px}
+.bubble{border-radius:17px;overflow:hidden;background:#fff;width:100%;max-width:300px}
+.time{font-size:11px;color:#33435a;margin-top:4px}
+/* Slack */
+.slack{background:#fff;border:1px solid var(--line);border-radius:10px;padding:18px;font-size:15px;line-height:1.47}
+.slack .app{width:36px;height:36px;border-radius:6px;background:#0b7a53;color:#fff;flex:none;display:grid;place-items:center;font-size:11px;font-weight:700}
+.slack .name{font-weight:700}
+.slack .tag{font-size:10px;background:#e8e8e8;color:#555;border-radius:3px;padding:1px 4px;margin:0 6px;vertical-align:1px}
+.slack .at{font-size:12px;color:#616061}
+.slack .body{min-width:0;flex:1}
+.b-header{font-size:18px;font-weight:700;margin:8px 0 4px;overflow-wrap:anywhere}
+.b-section{margin:6px 0;overflow-wrap:anywhere}
+.b-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;max-width:460px;margin:8px 0}
+.b-context{font-size:13px;color:#616061;margin:6px 0}
+.b-image{display:block;width:100%;max-width:460px;border-radius:8px;margin:8px 0}
+.b-divider{border:0;border-top:1px solid #ddd;margin:12px 0}
+.b-att{border-left:4px solid;padding:2px 0 2px 14px;margin:8px 0;border-radius:2px}
+.push{margin-top:14px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 14px;font-size:14px}
+details{margin-top:12px}
+summary{cursor:pointer;font-size:14px}
+pre{background:#172033;color:#e8edf5;border-radius:8px;padding:14px;font-size:12px;line-height:1.5;overflow:auto;max-height:420px}
+</style>
+</head>
+<body>
+<main>
+<h1>開始間近の通知(starting-soon)</h1>
+<p>プログラムの開始まで <code>NOTIFY_LEAD_MINUTES</code>(既定 10 分)以内になると届く通知。同じ内容を、LINE(Flex Message)と Slack(Block Kit)に送る。採用した案 C(画像つきのポスター)。検討した案と理由は <code>docs/engineering/05-message-design.md</code>。</p>
+<p class="note">送る JSON(<code>docs/catalog/starting-soon/</code> と同じ形)を描画した、近似の表示。実際の見え方は、端末・OS・アプリの版で変わる。画像は、工程表の「ヒーロー画像」を取り込んだもの。なければ既定の画像。名前や時刻はすべてダミー。</p>
+<div class="states" role="group" aria-label="表示する内容"><span class="note">工程表の値:</span></div>
+<div id="plans"></div>
+</main>
+<script>
+"use strict";
+// ---------------------------------------------------------------- 工程表の値(ダミー)
+const STATES = {
+  "すべての項目あり": { event: "ことならテック Meetup", name: "基調講演", place: "メインホール", time: "15:30", image: "取り込んだ画像" },
+  "イベント名と場所なし": { event: "", name: "休憩明けセッション", place: "", time: "15:30", image: "取り込んだ画像" },
+  "長い名前": { event: "ことならテック Meetup 2026 冬の特別編", name: "地域の小さなチームが、スプレッドシートだけで運営を自動化するまでの全記録", place: "本館 3 階 大会議室 A・B(連結)", time: "09:05", image: "取り込んだ画像" },
+  "ヒーロー画像なし(既定の画像)": { event: "ことならテック Meetup", name: "基調講演", place: "メインホール", time: "15:30", image: "既定の画像" },
+};
+const IMAGE = { "取り込んだ画像": "https://storage.googleapis.com/<プロジェクト ID>-hero-images/hero/<URL のハッシュ>.jpg", "既定の画像": "https://storage.googleapis.com/<プロジェクト ID>-hero-images/hero/<既定の画像の URL のハッシュ>.jpg" };
+const DETAIL = "https://kotonara.connpass.com/event/408629/";
+const T = (text, o = {}) => ({ type: "text", text, ...o });
+const V = (contents, o = {}) => ({ type: "box", layout: "vertical", contents: contents.filter(Boolean), ...o });
+const H = (contents, o = {}) => ({ type: "box", layout: "horizontal", contents: contents.filter(Boolean), ...o });
+const alt = (p) => `まもなく開始 ${p.time}〜 ${p.name}${p.place ? `(${p.place})` : ""}`;
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const md = (text) => ({ type: "mrkdwn", text });
+
+const PLANS = [
+  {
+    title: "案 C: 画像つきのポスター(採用)",
+    about: "上に横長の画像、下に濃い紫の帯で、プログラム名・開始時刻・場所を出す。いちばん下の「詳細を見る」で、イベントのページを開く。",
+    line: (p) => ({ type: "flex", altText: alt(p), contents: { type: "bubble", size: "mega",
+      hero: { type: "image", url: IMAGE[p.image], size: "full", aspectRatio: "40:21", aspectMode: "cover" },
+      body: V([
+        T("まもなく開始", { size: "xs", weight: "bold", color: "#FFD98A" }),
+        T(p.name, { size: "xl", weight: "bold", color: "#FFFFFF", wrap: true, maxLines: 3, margin: "xs" }),
+        H([
+          T(p.time, { size: "xxl", weight: "bold", color: "#FFFFFF", flex: 0 }),
+          V([p.place && T(p.place, { size: "sm", weight: "bold", color: "#FFFFFF", wrap: true }), p.event && T(p.event, { size: "xs", color: "#D9CCF0", wrap: true }),
+            !p.place && !p.event && T("に始まります", { size: "sm", color: "#D9CCF0" })], { margin: "xl", justifyContent: "center" }),
+        ], { margin: "lg" }),
+      ], { paddingAll: "20px" }),
+      footer: V([{ type: "button", style: "primary", color: "#6D4BC1", height: "sm", action: { type: "uri", label: "詳細を見る", uri: DETAIL } }], { paddingAll: "12px" }),
+      styles: { body: { backgroundColor: "#2A1A47" }, footer: { backgroundColor: "#2A1A47" } },
+    } }),
+    slack: (p) => ({
+      text: esc(alt(p)),
+      blocks: [
+        { type: "image", image_url: IMAGE[p.image], alt_text: "イベントの画像" },
+        { type: "header", text: { type: "plain_text", text: p.name } },
+        { type: "section", fields: [md(`*開始*\n${p.time}`), p.place && md(`*場所*\n${esc(p.place)}`)].filter(Boolean) },
+        { type: "context", elements: [md(`まもなく開始します${p.event ? `  |  ${esc(p.event)}` : ""}`)] },
+        { type: "section", text: md(`<${DETAIL}|詳細を見る>`) },
+      ],
+      unfurl_links: false, unfurl_media: false,
+    }),
+  },
+];
+
+// ---------------------------------------------------------------- Flex Message の描画(使っている要素だけ)
+const FONT = { xxs: 11, xs: 13, sm: 14, md: 16, lg: 19, xl: 22, xxl: 29, "3xl": 35 };
+const GAP = { none: 0, xs: 2, sm: 4, md: 8, lg: 12, xl: 16, xxl: 20 };
+const RADIUS = { none: 0, xs: 2, sm: 4, md: 8, lg: 12, xl: 17, xxl: 22 };
+const len = (v, t = GAP) => (v in t ? t[v] + "px" : v);
+const banner = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 420" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff8a5c"/><stop offset=".5" stop-color="#b5489a"/><stop offset="1" stop-color="#3b2a8c"/></linearGradient></defs><rect width="800" height="420" fill="url(#g)"/><g fill="#fff" opacity=".16"><circle cx="640" cy="130" r="190"/><circle cx="640" cy="130" r="120"/><path d="M0 420 230 190l180 170 120-90 270 220v110H0z"/></g><text x="40" y="70" fill="#fff" font-family="sans-serif" font-size="30">ヒーロー画像(仮)</text></svg>`);
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+function renderFlex(c, parent) {
+  const e = el(c.type === "image" ? "img" : "div"), s = e.style;
+  if (c.type === "box") {
+    s.display = "flex"; s.flexDirection = c.layout === "vertical" ? "column" : "row";
+    s.justifyContent = c.justifyContent || ""; s.position = "relative";
+    s.padding = c.paddingAll || ""; if (c.paddingTop) s.paddingTop = len(c.paddingTop); if (c.paddingBottom) s.paddingBottom = len(c.paddingBottom);
+    s.backgroundColor = c.backgroundColor || ""; if (c.background) s.backgroundImage = `linear-gradient(${c.background.angle}, ${c.background.startColor}, ${c.background.endColor})`;
+    if (c.cornerRadius) s.borderRadius = len(c.cornerRadius, RADIUS);
+    if (c.position === "absolute") { s.position = "absolute"; s.top = c.offsetTop; s.left = c.offsetStart; s.right = c.offsetEnd; }
+    s.height = c.height || "";
+    c.contents.forEach((x) => e.append(renderFlex(x, c)));
+  } else if (c.type === "text") {
+    e.textContent = c.text; s.fontSize = FONT[c.size || "md"] + "px"; s.lineHeight = 1.35; s.color = c.color || "#111"; s.fontWeight = c.weight === "bold" ? 700 : 400; s.textAlign = c.align || "";
+    s.overflowWrap = "anywhere"; if (!c.wrap) { s.whiteSpace = "nowrap"; s.overflow = "hidden"; s.textOverflow = "ellipsis"; }
+    if (c.gravity === "center") s.alignSelf = "center";
+    if (c.maxLines) { s.display = "-webkit-box"; s.webkitBoxOrient = "vertical"; s.webkitLineClamp = c.maxLines; s.overflow = "hidden"; }
+  } else if (c.type === "separator") { s.borderTop = "1px solid #d4d6da"; }
+  else if (c.type === "button") { e.textContent = c.action.label; s.background = c.color; s.color = "#fff"; s.borderRadius = "6px"; s.textAlign = "center"; s.fontSize = "15px"; s.padding = "8px"; }
+  else if (c.type === "image") { e.src = banner; e.alt = ""; s.width = "100%"; s.aspectRatio = c.aspectRatio.replace(":", "/"); s.objectFit = c.aspectMode; s.display = "block"; }
+  if (parent) {
+    const row = parent.layout === "horizontal";
+    if (row) { s.minWidth = 0; s.flex = c.width ? `0 0 ${c.width}` : c.flex === 0 ? "0 0 auto" : `${c.flex ?? 1} 1 0`; }
+    if (c.margin) s[row ? "marginLeft" : "marginTop"] = len(c.margin);
+  }
+  return e;
+}
+function renderLine(m) {
+  const b = el("div", "bubble");
+  for (const k of ["hero", "body", "footer"]) {
+    const c = m.contents[k]; if (!c) continue;
+    const e = renderFlex(c); const bg = m.contents.styles?.[k]?.backgroundColor; if (bg) e.style.backgroundColor = bg; b.append(e);
+  }
+  const row = el("div", "row"), col = el("div"); col.style.cssText = "flex:1;min-width:0";
+  col.append(el("div", "who", "ことならテック"), b, el("div", "time", "15:22"));
+  row.append(el("div", "avatar", "こと"), col);
+  const t = el("div", "talk"); t.append(row); return t;
+}
+// ---------------------------------------------------------------- Slack の描画(使っている要素だけ)
+function mrk(text) {
+  const e = el("div"), un = (x) => x.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  text.split(/(\*[^*\n]+\*|\n|<[^|>]+\|[^>]+>)/).forEach((x) => {
+    if (x === "\n") e.append(el("br"));
+    else if (/^\*.+\*$/.test(x)) e.append(el("strong", "", un(x.slice(1, -1))));
+    else if (/^<.+\|.+>$/.test(x)) { const a = el("a", "", x.slice(x.indexOf("|") + 1, -1)); a.href = x.slice(1, x.indexOf("|")); a.style.color = "#1264a3"; e.append(a); }
+    else e.append(un(x));
+  });
+  return e;
+}
+function block(b) {
+  if (b.type === "header") return el("div", "b-header", b.text.text);
+  if (b.type === "divider") return el("hr", "b-divider");
+  if (b.type === "image") { const i = el("img", "b-image"); i.src = banner; i.alt = b.alt_text; i.style.aspectRatio = "40/21"; i.style.objectFit = "cover"; return i; }
+  if (b.type === "context") { const e = mrk(b.elements[0].text); e.className = "b-context"; return e; }
+  if (b.fields) { const e = el("div", "b-fields"); b.fields.forEach((f) => e.append(mrk(f.text))); return e; }
+  const e = mrk(b.text.text); e.className = "b-section"; return e;
+}
+function renderSlack(m) {
+  const w = el("div", "slack"), row = el("div", "row"), body = el("div", "body"), top = el("div");
+  top.append(el("span", "name", "ことならテック通知"), el("span", "tag", "アプリ"), el("span", "at", "15:22"));
+  body.append(top); (m.blocks || []).forEach((b) => body.append(block(b)));
+  (m.attachments || []).forEach((a) => { const d = el("div", "b-att"); d.style.borderColor = a.color; a.blocks.forEach((b) => d.append(block(b))); body.append(d); });
+  row.append(el("div", "app", "こと"), body); w.append(row); return w;
+}
+function json(label, obj) { const d = el("details"); d.append(el("summary", "", label), el("pre", "", JSON.stringify(obj, null, 2))); return d; }
+function draw(state) {
+  const p = STATES[state], root = document.getElementById("plans"); root.textContent = "";
+  for (const plan of PLANS) {
+    const s = el("section"), pair = el("div", "pair"), l = el("div"), r = el("div"), line = plan.line(p), slack = plan.slack(p);
+    s.append(el("h2", "", plan.title), el("p", "", plan.about));
+    l.append(el("p", "cap", "LINE"), renderLine(line), json("送る JSON(LINE)", line));
+    const push = el("div", "push"); push.append(el("div", "cap", "端末の通知とトーク一覧(LINE の altText。Slack の text も同じ)"), el("div", "", line.altText));
+    r.append(el("p", "cap", "Slack"), renderSlack(slack), push, json("送る JSON(Slack。channel は除く)", slack));
+    pair.append(l, r); s.append(pair); root.append(s);
+  }
+  document.querySelectorAll(".states button").forEach((b) => b.setAttribute("aria-pressed", b.textContent === state));
+}
+const bar = document.querySelector(".states");
+Object.keys(STATES).forEach((k) => { const b = el("button", "", k); b.type = "button"; b.onclick = () => draw(k); bar.append(b); });
+draw(decodeURIComponent(location.hash.slice(1)) in STATES ? decodeURIComponent(location.hash.slice(1)) : Object.keys(STATES)[0]);
+</script>
+</body>
+</html>

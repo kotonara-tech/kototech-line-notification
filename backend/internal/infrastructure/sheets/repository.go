@@ -26,6 +26,7 @@ const (
 	headerNotify   = "通知する"
 	headerNotified = "通知済み"
 	headerSendTo   = "配信先"
+	headerImage    = "ヒーロー画像"
 )
 
 // notifiedHeaders は、配信先ごとの、通知済みを記録する列のヘッダー名。
@@ -57,8 +58,8 @@ type Config struct {
 
 // columns は、ヘッダーから求めた列の位置(0 始まり。なければ -1)。
 type columns struct {
-	date, start, name, location, event, notify, sendTo int
-	notified                                           map[program.Destination]int // 使う配信先の分だけ
+	date, start, name, location, event, notify, sendTo, image int
+	notified                                                  map[program.Destination]int // 使う配信先の分だけ
 }
 
 // Repository は program.Repository の実装。
@@ -209,7 +210,7 @@ func (r *Repository) Save(ctx context.Context, p *program.Program, d program.Des
 var errBlankRow = errors.New("空行")
 
 // knownHeaders は、アプリが読む列のヘッダー名。
-var knownHeaders = []string{headerDate, headerStart, headerName, headerLocation, headerEvent, headerNotify, headerNotified, notifiedHeaders[program.DestinationSlack], headerSendTo}
+var knownHeaders = []string{headerDate, headerStart, headerName, headerLocation, headerEvent, headerNotify, headerNotified, notifiedHeaders[program.DestinationSlack], headerSendTo, headerImage}
 
 // similarHints は、任意の列の打ち間違いを見つけるための手がかり。
 // 見出しがこの語を含むのに、正しいヘッダー名と一致しないときに警告する。
@@ -219,6 +220,7 @@ var similarHints = []struct{ word, want string }{
 	{"イベント", headerEvent},
 	{"配信", headerSendTo},
 	{"送信先", headerSendTo},
+	{"画像", headerImage},
 }
 
 func normalizeHeader(v any) string {
@@ -268,7 +270,7 @@ func findColumns(header []any, destinations []program.Destination) (columns, []s
 	c := columns{
 		date: find(headerDate), start: find(headerStart), name: find(headerName),
 		location: find(headerLocation), event: find(headerEvent),
-		notify: find(headerNotify), sendTo: find(headerSendTo),
+		notify: find(headerNotify), sendTo: find(headerSendTo), image: find(headerImage),
 		notified: make(map[program.Destination]int, len(destinations)),
 	}
 
@@ -350,6 +352,7 @@ func (r *Repository) parseRow(row []any, c columns) (*program.Program, error) {
 		StartAt:       combine(date, clock, r.loc),
 		NotifyEnabled: enabled,
 		Destinations:  destinations,
+		HeroImage:     text(cell(row, c.image)),
 		NotifiedAt:    notifiedAt,
 	})
 }

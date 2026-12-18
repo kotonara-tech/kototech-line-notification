@@ -15,5 +15,6 @@ variable "apis" {
     "cloudscheduler.googleapis.com",
     "secretmanager.googleapis.com",
     "sheets.googleapis.com",
+    "storage.googleapis.com",
   ]
 }

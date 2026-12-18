@@ -8,10 +8,12 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/kotonara-tech/kototech-line-notification/backend/internal/application/port"
 	"github.com/kotonara-tech/kototech-line-notification/backend/internal/application/scan"
 	"github.com/kotonara-tech/kototech-line-notification/backend/internal/config"
 	"github.com/kotonara-tech/kototech-line-notification/backend/internal/domain/program"
 	"github.com/kotonara-tech/kototech-line-notification/backend/internal/infrastructure/clock"
+	"github.com/kotonara-tech/kototech-line-notification/backend/internal/infrastructure/heroimage"
 	"github.com/kotonara-tech/kototech-line-notification/backend/internal/infrastructure/line"
 	"github.com/kotonara-tech/kototech-line-notification/backend/internal/infrastructure/sheets"
 	"github.com/kotonara-tech/kototech-line-notification/backend/internal/infrastructure/slack"
@@ -65,12 +67,24 @@ func newScan(ctx context.Context, cfg config.Config, logger *slog.Logger) (Runne
 		return nil, err
 	}
 
+	var images port.HeroImages
+	if cfg.HeroImageBucket != "" {
+		store, err := heroimage.New(ctx, heroimage.Config{Bucket: cfg.HeroImageBucket, Logger: logger})
+		if err != nil {
+			return nil, err
+		}
+		images = store
+	}
+
 	return job.Scan{UseCase: &scan.UseCase{
-		Programs: repo,
-		Targets:  targets,
-		Clock:    clock.New(loc),
-		Lead:     lead,
-		Logger:   logger,
+		Programs:         repo,
+		Targets:          targets,
+		Clock:            clock.New(loc),
+		Lead:             lead,
+		Images:           images,
+		FallbackImageURL: cfg.FallbackImageURL,
+		DetailURL:        cfg.DetailURL,
+		Logger:           logger,
 	}}, nil
 }
 

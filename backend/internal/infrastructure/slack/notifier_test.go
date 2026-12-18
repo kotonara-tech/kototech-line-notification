@@ -49,8 +49,8 @@ func TestNotify_PostsMessage(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
-		want := "【テスト】\nまもなく開始します\n基調講演\n開始時刻: 15:30\n場所: ホール"
-		if body["channel"] != "C0123456789" || body["text"] != want || body["mrkdwn"] != false {
+		want := "まもなく開始 15:30〜 基調講演(ホール)"
+		if body["channel"] != "C0123456789" || body["text"] != want || body["blocks"] == nil {
 			t.Errorf("body = %v", body)
 		}
 		_, _ = io.WriteString(w, `{"ok":true}`)

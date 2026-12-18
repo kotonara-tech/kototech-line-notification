@@ -57,11 +57,6 @@ func NewNotifier(cfg Config) *Notifier {
 	}
 }
 
-type postMessageRequest struct {
-	Channel string `json:"channel"`
-	template.Message
-}
-
 // hints は、運用で起きやすい失敗の、直し方。
 var hints = map[string]string{
 	"not_in_channel":    "Bot をチャンネルに招待する",
@@ -78,7 +73,12 @@ func (n *Notifier) Notify(ctx context.Context, msg notice.Notice) error {
 	if err != nil {
 		return fmt.Errorf("通知の文面の作成: %w", err)
 	}
-	body, err := json.Marshal(postMessageRequest{Channel: n.channelID, Message: message})
+	channel, err := json.Marshal(n.channelID)
+	if err != nil {
+		return fmt.Errorf("リクエストの作成: %w", err)
+	}
+	message["channel"] = channel
+	body, err := json.Marshal(message)
 	if err != nil {
 		return fmt.Errorf("リクエストの作成: %w", err)
 	}

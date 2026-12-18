@@ -5,6 +5,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -21,7 +22,10 @@ const (
 const (
 	defaultSheetName   = "工程表"
 	defaultLeadMinutes = 10
-	maxLeadMinutes     = 24 * 60
+	// 未設定のときの、既定の画像とリンク(運用者が差し替えられるよう、環境変数で上書きできる)
+	defaultFallbackImageURL = "https://kotonara.tech/wp-content/uploads/2026/10/connpass-408629.png"
+	defaultDetailURL        = "https://kotonara.connpass.com/event/408629/"
+	maxLeadMinutes          = 24 * 60
 )
 
 // Secret は秘匿情報。ログや書式化の出力には出ない。値が必要なときだけ Reveal を呼ぶ。
@@ -58,6 +62,10 @@ type Config struct {
 	// Slack の設定。両方とも空なら、Slack へは配信しない
 	SlackChannelID string
 	SlackBotToken  Secret
+	// 通知の画像とリンク
+	HeroImageBucket  string
+	FallbackImageURL string
+	DetailURL        string
 }
 
 // SlackEnabled は、Slack へ配信するかを返す。
@@ -126,6 +134,15 @@ func Load(lookup Lookup) (Config, error) {
 			problems = append(problems, "SLACK_CHANNEL_ID が未設定(SLACK_BOT_TOKEN とセットで設定する)")
 		}
 
+		cfg.HeroImageBucket = get("HERO_IMAGE_BUCKET")
+		cfg.FallbackImageURL = orDefault(get("FALLBACK_HERO_IMAGE_URL"), defaultFallbackImageURL)
+		cfg.DetailURL = orDefault(get("DETAIL_URL"), defaultDetailURL)
+		for key, v := range map[string]string{"FALLBACK_HERO_IMAGE_URL": cfg.FallbackImageURL, "DETAIL_URL": cfg.DetailURL} {
+			if !isHTTPSURL(v) {
+				problems = append(problems, fmt.Sprintf("%s が不正: %q(https の URL。| < > と空白は使えない)", key, v))
+			}
+		}
+
 		cfg.SheetName = get("SHEET_NAME")
 		if cfg.SheetName == "" {
 			cfg.SheetName = defaultSheetName
@@ -146,4 +163,20 @@ func Load(lookup Lookup) (Config, error) {
 		return Config{}, &Error{Problems: problems}
 	}
 	return cfg, nil
+}
+
+func orDefault(v, def string) string {
+	if v == "" {
+		return def
+	}
+	return v
+}
+
+// isHTTPSURL は、利用者に送ってよい形の URL かを返す。Slack のリンクの書式(<URL|文字>)を壊す文字も、受け付けない。
+func isHTTPSURL(v string) bool {
+	if strings.ContainsAny(v, "|<> \t\n") {
+		return false
+	}
+	u, err := url.Parse(v)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil
 }

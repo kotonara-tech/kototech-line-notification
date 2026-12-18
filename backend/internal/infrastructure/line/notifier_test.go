@@ -80,7 +80,10 @@ func (f *fakeLINE) handleBroadcast(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Messages []struct{ Type, Text string } `json:"messages"`
+		Messages []struct {
+			Type    string `json:"type"`
+			AltText string `json:"altText"`
+		} `json:"messages"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -88,10 +91,10 @@ func (f *fakeLINE) handleBroadcast(w http.ResponseWriter, r *http.Request) {
 	}
 	call := broadcastCall{Authorization: r.Header.Get("Authorization"), RetryKey: r.Header.Get("X-Line-Retry-Key")}
 	for _, m := range req.Messages {
-		if m.Type != "text" {
-			f.t.Errorf("text 以外のメッセージ: %s", m.Type)
+		if m.Type != "flex" {
+			f.t.Errorf("flex 以外のメッセージ: %s", m.Type)
 		}
-		call.Texts = append(call.Texts, m.Text)
+		call.Texts = append(call.Texts, m.AltText)
 	}
 	f.broadcasts = append(f.broadcasts, call)
 
@@ -120,8 +123,8 @@ func newNotifier(srv *httptest.Server, now func() time.Time) *line.Notifier {
 	})
 }
 
-// 送信される本文(template パッケージが、通知から作る)
-const sampleText = "【テスト】\nまもなく開始します\n基調講演\n開始時刻: 15:30\n場所: ホール"
+// 送信される代替テキスト(template パッケージが、通知から作る)
+const sampleText = "まもなく開始 15:30〜 基調講演(ホール)"
 
 var sampleNotice = func() notice.Notice {
 	p, err := program.New(program.Params{
@@ -131,7 +134,10 @@ var sampleNotice = func() notice.Notice {
 	if err != nil {
 		panic(err)
 	}
-	return notice.NewStartingSoon(p)
+	n := notice.NewStartingSoon(p)
+	n.HeroImageURL = "https://storage.googleapis.com/b/hero/x.jpg"
+	n.DetailURL = "https://example.com/event"
+	return n
 }()
 
 func TestNotify_SendsBroadcastWithTokenAndRetryKey(t *testing.T) {

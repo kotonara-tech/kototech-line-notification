@@ -257,3 +257,72 @@ func TestExecute_SendsOnlyToDestinationsOfEachProgram(t *testing.T) {
 		t.Errorf("Slack = %v", got)
 	}
 }
+
+type fakeImages struct {
+	imported map[string]string // 元の URL → 取り込んだ URL
+	prepared []string
+}
+
+func (f *fakeImages) Prepare(_ context.Context, src string) error {
+	f.prepared = append(f.prepared, src)
+	return nil
+}
+
+func (f *fakeImages) URL(_ context.Context, src string) (string, error) { return f.imported[src], nil }
+
+func TestExecute_ImageIsImportedOneOrFallback(t *testing.T) {
+	const fallback, detail = "https://fallback.example/f.png", "https://example.com/event"
+	withImage := func(u string) func(*program.Params) { return func(p *program.Params) { p.HeroImage = u } }
+	repo := &fakeRepo{programs: []*program.Program{
+		prog(t, "取り込み済み", 2*time.Minute, withImage("https://src.example/a.png")),
+		prog(t, "未取り込み", 3*time.Minute, withImage("https://evil.example/b.png")),
+		prog(t, "画像なし", 4*time.Minute, nil),
+		prog(t, "明日", 20*time.Hour, withImage("https://src.example/c.png")),
+		prog(t, "あさって以降", 48*time.Hour, withImage("https://src.example/d.png")),
+	}}
+	images := &fakeImages{imported: map[string]string{
+		"https://src.example/a.png": "https://storage.googleapis.com/b/hero/a.jpg",
+		fallback:                    "https://storage.googleapis.com/b/hero/f.jpg",
+	}}
+	n := &fakeNotifier{}
+	uc := newUseCase(repo, n)
+	uc.Images, uc.FallbackImageURL, uc.DetailURL = images, fallback, detail
+	if err := uc.Execute(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[string]string{}
+	for _, m := range n.sent {
+		got[m.Program.Name()] = m.HeroImageURL
+		if m.DetailURL != detail {
+			t.Errorf("詳細のリンク = %q", m.DetailURL)
+		}
+	}
+	want := map[string]string{
+		"取り込み済み": "https://storage.googleapis.com/b/hero/a.jpg",
+		"未取り込み":  "https://storage.googleapis.com/b/hero/f.jpg", // 工程表の URL は、そのまま送らない
+		"画像なし":   "https://storage.googleapis.com/b/hero/f.jpg",
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s の画像 = %q, want %q", k, got[k], v)
+		}
+	}
+	wantPrepared := []string{fallback, "https://src.example/a.png", "https://evil.example/b.png", "https://src.example/c.png"}
+	if !slices.Equal(images.prepared, wantPrepared) {
+		t.Errorf("前もって取り込むのは、既定の画像と、24 時間以内の画像のはず: %v", images.prepared)
+	}
+}
+
+func TestExecute_WithoutImageStoreUsesFallback(t *testing.T) {
+	p := prog(t, "対象", 5*time.Minute, func(p *program.Params) { p.HeroImage = "https://evil.example/b.png" })
+	n := &fakeNotifier{}
+	uc := newUseCase(&fakeRepo{programs: []*program.Program{p}}, n)
+	uc.FallbackImageURL = "https://fallback.example/f.png"
+	if err := uc.Execute(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.sent) != 1 || n.sent[0].HeroImageURL != "https://fallback.example/f.png" {
+		t.Errorf("取り込みがなければ、既定の画像のはず: %+v", n.sent)
+	}
+}

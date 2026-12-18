@@ -37,6 +37,9 @@ MVP は「起動して処理し、終了する」Cloud Run Job として動か�
 | `LINE_CHANNEL_SECRET` | LINE チャネルシークレット(アクセストークンの発行と、Webhook の署名検証に使う) | LINE へ送信する ROLE で必須 | Secret Manager |
 | `SLACK_CHANNEL_ID` | 通知を投稿する Slack のチャンネル ID | 任意。`SLACK_BOT_TOKEN` とセットで、両方空なら LINE だけに配信する。片方だけならエラー | Terraform(平文) |
 | `SLACK_BOT_TOKEN` | Slack の Bot User OAuth Token(`xoxb-`) | 同上 | Secret Manager |
+| `HERO_IMAGE_BUCKET` | 取り込んだヒーロー画像を置く、公開のバケット | 任意。未設定なら取り込まず、常に既定の画像を送る | Terraform(平文) |
+| `FALLBACK_HERO_IMAGE_URL` | ヒーロー画像がないときの、既定の画像の URL | 任意(既定は、アプリの既定値) | Terraform(平文。設定したときだけ) |
+| `DETAIL_URL` | 通知の「詳細を見る」のリンク先 | 任意(既定は、アプリの既定値) | Terraform(平文。設定したときだけ) |
 | `PORT` | 待ち受けポート | `ROLE=api` のとき | Cloud Run が設定 |
 
 - 切り替えの環境変数は **`ROLE` に一本化**する。Job でも `ROLE` を使い、処理ごとに別の切り替え用の環境変数は持たない
@@ -235,6 +238,7 @@ flowchart TD
 | `infrastructure/sheets` | `program.Repository` | `google.golang.org/api/sheets/v4` | Application Default Credentials(実行用サービスアカウント) |
 | `infrastructure/line` | `port.Notifier`(LINE の **broadcast** で全友だちへ送る)と、トークン自動発行の認証トランスポート | 標準 `net/http`(`POST /v2/bot/message/broadcast`、`POST /oauth2/v3/token`。公式 SDK は使わない: D30) | `LINE_CHANNEL_ID` + `LINE_CHANNEL_SECRET`(ステートレスなトークンを発行) |
 | `infrastructure/slack` | `port.Notifier`(1 つのチャンネルへ投稿する)。Slack は失敗でも HTTP 200 を返すため、本文の `ok` で判定する | 標準 `net/http`(`POST /api/chat.postMessage`) | `SLACK_BOT_TOKEN`(期限なし。Token Rotation は使わない) |
+| `infrastructure/heroimage` | `port.HeroImages`(工程表の画像の URL を取得・検査・描き直して、公開バケットに取り込む。[05-message-design.md](05-message-design.md)) | `google.golang.org/api/storage/v1`、`golang.org/x/image/draw` | Application Default Credentials(実行用サービスアカウント) |
 | `infrastructure/clock` | `port.Clock` | 標準ライブラリ | - |
 
 - **LINE への送信は broadcast のみ**。送信先(ユーザー ID・グループ ID)をドメインに持たない(ドメインが持つのは、通知済みを分けるための `Destination` の名前だけ)。`Notifier` は「通知内容」だけを受け取る
@@ -299,6 +303,7 @@ backend/
 │   │   ├── sheets/             # Program リポジトリの実装
 │   │   ├── line/               # Notifier の実装(LINE への送信、トークンの自動発行)
 │   │   │   └── template/       # 通知の文面のテンプレート(Go のファイルに直接書く。種類ごとに 1 ファイル)
+│   │   ├── heroimage/          # ヒーロー画像の取り込み(port.HeroImages の実装)
 │   │   ├── slack/              # Notifier の実装(Slack への投稿)と template/
 │   │   └── clock/              # Clock の実装
 │   ├── catalogtest/            # docs/catalog とテンプレートの一致を確かめる、テスト用の部品

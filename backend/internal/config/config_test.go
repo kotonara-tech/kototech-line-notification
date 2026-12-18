@@ -165,3 +165,27 @@ func TestLoad_SlackIsOptional(t *testing.T) {
 		t.Error("トークンが出力に含まれている")
 	}
 }
+
+func TestLoad_ImageAndLink(t *testing.T) {
+	cfg, err := config.Load(lookup(validScan()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.HeroImageBucket != "" || cfg.FallbackImageURL != "https://kotonara.tech/wp-content/uploads/2026/10/connpass-408629.png" || cfg.DetailURL != "https://kotonara.connpass.com/event/408629/" {
+		t.Errorf("未設定なら、既定の画像とリンクのはず: %+v", cfg)
+	}
+
+	env := validScan()
+	env["HERO_IMAGE_BUCKET"], env["DETAIL_URL"], env["FALLBACK_HERO_IMAGE_URL"] = "b", "https://example.com/e", "https://example.com/f.png"
+	if cfg, err := config.Load(lookup(env)); err != nil || cfg.HeroImageBucket != "b" || cfg.DetailURL != "https://example.com/e" || cfg.FallbackImageURL != "https://example.com/f.png" {
+		t.Errorf("上書きできるはず: %+v, %v", cfg, err)
+	}
+
+	for _, bad := range []string{"http://example.com/e", "https://example.com/a|b", "javascript:alert(1)", "https://user:pw@example.com/"} {
+		env := validScan()
+		env["DETAIL_URL"] = bad
+		if _, err := config.Load(lookup(env)); err == nil || !strings.Contains(err.Error(), "DETAIL_URL") {
+			t.Errorf("%q は受け付けないはず: %v", bad, err)
+		}
+	}
+}

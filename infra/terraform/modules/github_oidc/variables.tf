@@ -44,5 +44,6 @@ variable "terraform_roles" {
     "roles/artifactregistry.admin",          # Artifact Registry リポジトリ
     "roles/secretmanager.admin",             # Secret とその IAM
     "roles/cloudscheduler.admin",            # Cloud Scheduler ジョブ
+    "roles/storage.admin",                   # ヒーロー画像のバケットとその IAM
   ]
 }
