@@ -11,6 +11,7 @@
 | `infra/` | インフラ構成図(`architecture.png`)と、その生成スクリプト(`generate_architecture.py`)・アイコン |
 | `catalog/` | 配信するメッセージの正本(通知の種類ごと・配信先ごとの文面のテンプレートと、送る内容の例) |
 | `mocks/` | Flex Message の見た目や、実際に届く表示イメージを全シナリオ分まとめた HTML モック |
+| `slides/` | 発表用のスライド。原稿(md)、構成図・QR などの画像、生成した PPTX と、その生成スクリプト(ことならの slide-template を使う) |
 
 ## ルール
 

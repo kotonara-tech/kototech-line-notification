@@ -10,6 +10,7 @@
 - `docs/operations/` 運用ルール・リリース手順・復旧手順・リリースゲート
 - `docs/catalog/` 配信するメッセージの正本(LINE・Slack の文面のテンプレートと例)
 - `docs/mocks/` Flex Message の HTML モック(全シナリオ)
+- `docs/slides/` 発表用のスライド(原稿の md と PPTX。生成は kotonara-tech/slide-template を使う)
 - `backend/` バックエンド (Go, Cloud Run Job)。`make test` / `lint` / `integration-test` / `build`
 - `infra/terraform/` インフラ (`bootstrap` / `env/{dev,prod}` / `modules`)
 - `docs/infra/` インフラ構成図
