@@ -7,6 +7,7 @@
    - 「全体の構成」: architecture.png(make_architecture.py で描く)
    - 「LINE と Slack を並行導入した理由」: reasons.png(make_reasons.py で描く)
    - 「タスク管理とリリースノート」: projects.png と release-notes.png を、見出しつきで左右に並べる
+   - 「自己紹介」: 右側に profile.png(丸く切り抜いた写真)を置く(本文の枠は消さない)
 3. 表紙に、LINE と Slack の QR コード(qr-line.png / qr-slack.png)を置く
 
 画像はスライドに直接置くため、テンプレートの検証の「スライドに画像がない」には当てはまらない
@@ -79,6 +80,15 @@ for (name, caption), w in zip(shots, widths):
     text(slide, x, top, w, CAPTION, caption, 14)
     slide.shapes.add_picture(os.path.join(HERE, name), x, top + CAPTION, width=w, height=pic_h)
     x += w + GAP
+
+# 自己紹介の枚の右側に、丸く切り抜いた写真(profile.png)を置く。箇条書きは左側だけに収まる長さにしてある
+found = [s for s in prs.slides if s.shapes.title.text_frame.text.startswith("自己紹介")]
+if len(found) != 1:
+    sys.exit(f"「自己紹介」の枚が 1 枚ではない: {len(found)}")
+body = found[0].placeholders[1]
+PHOTO = Emu(Inches(2.6))
+found[0].shapes.add_picture(os.path.join(HERE, "profile.png"),
+                            body.left + body.width - PHOTO, body.top, width=PHOTO, height=PHOTO)
 
 # 表紙の右側に、LINE と Slack の QR コードを並べる(本文の枠の右端にそろえ、下の帯にかからない高さにする)
 cover = prs.slides[0]
